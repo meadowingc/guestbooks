@@ -454,7 +454,9 @@ must consider data/schema compatibility and may require restoring the backup.
 The `scripts/` directory has a couple of maintenance scripts:
 
 - `reset_user_password.py` — reset a user's password directly in the DB.
-- `hard_delete_all_data_for_username.py` — GDPR-style account purge.
+- `hard_delete_all_data_for_username.py` — GDPR-style account purge. Users
+  can also do this themselves from **Settings → Delete Account**, which
+  applies the same hard deletion while the server is running.
 - `repair_orphaned_data.py` — report historical orphaned descendants and,
   only when explicitly requested, soft-delete them.
 

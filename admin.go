@@ -132,7 +132,7 @@ func AdminSignIn(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		adminUser := getSignedInAdminUserOrNil(r)
 		if adminUser == nil {
-			renderAdminTemplate(w, r, "signin", nil)
+			renderAdminTemplate(w, r, "signin", struct{ AccountDeleted bool }{r.URL.Query().Get("account_deleted") == "1"})
 			return
 		} else {
 			http.Redirect(w, r, "/admin", http.StatusSeeOther)
@@ -1124,6 +1124,36 @@ func AdminChangePassword(w http.ResponseWriter, r *http.Request) {
 	setSessionCookie(w, token)
 
 	http.Redirect(w, r, "/admin/settings", http.StatusSeeOther)
+}
+
+func AdminDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	currentUser := getSignedInAdminOrFail(r)
+	password := r.FormValue("delete-account-password")
+	if bcrypt.CompareHashAndPassword([]byte(currentUser.PasswordHash), []byte(password)) != nil {
+		renderUserSettings(w, r, currentUser, "Your account was not deleted: the password is incorrect.", "error", http.StatusUnauthorized)
+		return
+	}
+
+	guestbookIDs, err := hardDeleteAccount(currentUser)
+	switch {
+	case errors.Is(err, ErrAccountHasForeignReplies):
+		renderUserSettings(w, r, currentUser, "Your account could not be deleted automatically. Please contact the administrator of this instance.", "error", http.StatusConflict)
+		return
+	case errors.Is(err, ErrAccountChanged):
+		renderUserSettings(w, r, currentUser, "Your account changed while deleting. Sign in again and retry.", "error", http.StatusConflict)
+		return
+	case err != nil:
+		log.Printf("Delete account admin=%d: %v", currentUser.ID, err)
+		http.Error(w, "Error deleting account", http.StatusInternalServerError)
+		return
+	}
+	for _, id := range guestbookIDs {
+		messageCache.InvalidateGuestbook(id)
+	}
+	log.Printf("admin=%d username=%q action=delete_account guestbooks=%d", currentUser.ID, currentUser.Username, len(guestbookIDs))
+
+	clearSessionCookie(w)
+	http.Redirect(w, r, "/admin/signin?account_deleted=1", http.StatusSeeOther)
 }
 
 func VerifyEmailHandler(w http.ResponseWriter, r *http.Request) {

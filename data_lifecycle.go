@@ -8,6 +8,8 @@ import (
 )
 
 var ErrInvalidMessageSelection = errors.New("invalid message selection")
+var ErrAccountHasForeignReplies = errors.New("account messages have replies in other guestbooks")
+var ErrAccountChanged = errors.New("account changed during deletion")
 
 func activeGuestbooksQuery(tx *gorm.DB) *gorm.DB {
 	return tx.Model(&Guestbook{}).Where(`EXISTS (
@@ -112,6 +114,68 @@ func softDeleteMessages(guestbookID uint, messageIDs []uint) error {
 		}
 		return nil
 	})
+}
+
+// hardDeleteAccount permanently removes the account, its guestbooks and every
+// message in them, including soft-deleted rows. The password hash and session
+// token guard against deleting an account whose credentials changed meanwhile.
+func hardDeleteAccount(user *AdminUser) ([]uint, error) {
+	var guestbookIDs []uint
+	err := writeTransaction(db, func(tx *gorm.DB) error {
+		guestbookIDs = nil
+		if err := tx.Unscoped().Model(&Guestbook{}).Where("admin_user_id = ?", user.ID).
+			Pluck("id", &guestbookIDs).Error; err != nil {
+			return err
+		}
+		if len(guestbookIDs) > 0 {
+			ownedMessages := tx.Unscoped().Model(&Message{}).Select("id").Where("guestbook_id IN ?", guestbookIDs)
+			var foreignReplies int64
+			if err := tx.Unscoped().Model(&Message{}).
+				Where("guestbook_id NOT IN ? AND parent_message_id IN (?)", guestbookIDs, ownedMessages).
+				Count(&foreignReplies).Error; err != nil {
+				return err
+			}
+			if foreignReplies != 0 {
+				return ErrAccountHasForeignReplies
+			}
+			if err := tx.Unscoped().Where("guestbook_id IN ?", guestbookIDs).Delete(&Message{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Unscoped().Where("admin_user_id = ?", user.ID).Delete(&Guestbook{}).Error; err != nil {
+				return err
+			}
+		}
+		result := tx.Unscoped().
+			Where("id = ? AND password_hash = ? AND session_token = ?", user.ID, string(user.PasswordHash), user.SessionToken).
+			Delete(&AdminUser{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrAccountChanged
+		}
+
+		var remaining int64
+		if len(guestbookIDs) > 0 {
+			if err := tx.Unscoped().Model(&Message{}).Where("guestbook_id IN ?", guestbookIDs).Count(&remaining).Error; err != nil {
+				return err
+			}
+			if remaining != 0 {
+				return fmt.Errorf("account deletion left %d messages", remaining)
+			}
+		}
+		if err := tx.Unscoped().Model(&Guestbook{}).Where("admin_user_id = ?", user.ID).Count(&remaining).Error; err != nil {
+			return err
+		}
+		if remaining != 0 {
+			return fmt.Errorf("account deletion left %d guestbooks", remaining)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return guestbookIDs, nil
 }
 
 func softDeleteGuestbook(guestbookID uint) error {

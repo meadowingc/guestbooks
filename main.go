@@ -130,6 +130,7 @@ func initRouter() *chi.Mux {
 		r.Post("/settings", AdminUserSettings)
 		r.Post("/settings/resend-verification", AdminResendVerification)
 		r.Post("/change-password", AdminChangePassword)
+		r.Post("/settings/delete-account", AdminDeleteAccount)
 
 		r.Get("/signin", AdminSignIn)
 		r.Post("/signin", AdminSignIn)

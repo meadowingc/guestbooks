@@ -9,6 +9,12 @@
             <h1>Sign In</h1>
         </div>
 
+        {{if .Data.AccountDeleted}}
+        <div class="callout callout-success" role="status">
+            <p>Your account, guestbooks and messages were permanently deleted.</p>
+        </div>
+        {{end}}
+
         <form method="post" class="auth-form">
             {{.CSRFField}}
             <div class="form-group">

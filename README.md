@@ -95,6 +95,11 @@ then enable notifications. Moderated guestbooks show whether this setup is
 complete. You can resend verification once per minute. Visitor email
 addresses are not included in notification emails or public APIs.
 
+To delete your account, go to **Settings → Delete Account** and confirm with
+your password. This permanently removes the account, all of its guestbooks,
+and every message in them, then signs you out. Embedded guestbooks stop
+working immediately. Copies may remain in server backups until they expire.
+
 ## Self-hosting
 
 See [SELFHOSTING.md](./SELFHOSTING.md) for a full guide (binary install,

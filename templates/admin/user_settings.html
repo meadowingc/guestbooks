@@ -101,6 +101,25 @@
             <button type="submit" class="btn btn-primary">Change Password</button>
         </form>
     </div>
+
+    <div class="form-section danger-zone" id="delete-account">
+        <h4>Delete Account</h4>
+        <p class="text-small">
+            Permanently delete your account, all of your guestbooks, and every message they contain.
+            <strong>This cannot be undone.</strong> Embedded guestbooks will stop working immediately.
+        </p>
+
+        <form id="delete-account-form" method="post" action="/admin/settings/delete-account"
+            onsubmit="return confirm('Permanently delete your account, all guestbooks and all messages? This cannot be undone.');">
+            {{.CSRFField}}
+            <div class="form-group">
+                <label for="delete-account-password">Confirm with your password</label>
+                <input type="password" id="delete-account-password" name="delete-account-password"
+                    autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn btn-danger">Delete my account permanently</button>
+        </form>
+    </div>
 </div>
 
 {{ end }}
