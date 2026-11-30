@@ -120,6 +120,29 @@ class DataMaintenanceTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(missing.exists())
 
+    def test_database_path_is_required(self):
+        working_database = Path(self.directory.name) / "guestbook.db"
+        working_database.write_bytes(self.database.read_bytes())
+        before = working_database.read_bytes()
+        for name, arguments in (
+            ("hard_delete_all_data_for_username.py", ["target"]),
+            ("repair_orphaned_data.py", ["--apply"]),
+            ("reset_user_password.py", ["--username", "target"]),
+        ):
+            with self.subTest(script=name):
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name(name)), *arguments],
+                    cwd=self.directory.name,
+                    input="yes\n",
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--database", result.stderr)
+                self.assertEqual(working_database.read_bytes(), before)
+
     def add_orphans(self):
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.executescript(

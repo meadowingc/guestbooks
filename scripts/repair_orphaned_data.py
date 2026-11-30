@@ -106,7 +106,7 @@ def repair(database, apply=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", default="guestbook.db", help="Existing database (default: guestbook.db)")
+    parser.add_argument("--database", required=True, help="Path to the existing live SQLite database")
     parser.add_argument("--apply", action="store_true", help="Require confirmation, then soft-delete orphaned active rows")
     args = parser.parse_args(argv)
     try:

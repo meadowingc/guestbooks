@@ -130,7 +130,7 @@ def purge(username, database):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("username")
-    parser.add_argument("--database", default="guestbook.db", help="Existing database (default: guestbook.db)")
+    parser.add_argument("--database", required=True, help="Path to the existing live SQLite database")
     args = parser.parse_args(argv)
     if not args.username:
         parser.error("username must not be empty")

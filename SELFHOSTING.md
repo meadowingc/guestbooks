@@ -462,10 +462,12 @@ Run them while the server is **stopped** to avoid SQLite lock contention.
 The password-reset helper requires Python 3 and bcrypt; install
 `scripts/requirements.txt` in a virtual environment rather than modifying
 the operating system's Python packages.
-Use `--database /absolute/path/to/guestbook.db` to avoid operating on the wrong
-working-directory database. They open an existing database, not a new empty
-one. Password resets revoke sessions and recovery links. Purges include
-soft-deleted guestbooks and messages and require confirmation.
+Each helper requires `--database /absolute/path/to/guestbook.db`; there is no
+working-directory default. For the managed systemd layout, use
+`/var/lib/guestbooks/guestbook.db`, not an old checkout's database. They open an
+existing database, not a new empty one. Password resets revoke sessions and
+recovery links. Purges include soft-deleted guestbooks and messages and
+require confirmation.
 
 Hard deletion removes database records, not existing backups or guaranteed
 forensic remnants in SQLite/WAL. Maintain a separate backup-retention policy.

@@ -3,9 +3,9 @@
 Manual password reset script for when email-based reset isn't working.
 
 Usage:
-    python reset_user_password.py --user-id <id>
-    python reset_user_password.py --username <username>
-    python reset_user_password.py --guestbook-id <guestbook_id>
+    python reset_user_password.py --database /path/to/guestbook.db --user-id <id>
+    python reset_user_password.py --database /path/to/guestbook.db --username <username>
+    python reset_user_password.py --database /path/to/guestbook.db --guestbook-id <guestbook_id>
 
 This will:
 1. Look up the user by ID, username, or guestbook ownership
@@ -131,7 +131,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Reset a user's password manually."
     )
-    parser.add_argument("--database", default="guestbook.db", help="Existing SQLite database; stop the service first")
+    parser.add_argument("--database", required=True, help="Path to the existing live SQLite database; stop the service first")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--user-id", type=int, help="Look up user by their ID")
     group.add_argument("--username", type=str, help="Look up user by their username")
