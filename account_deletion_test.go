@@ -145,6 +145,21 @@ func TestDeleteAccountRejectionsKeepData(t *testing.T) {
 	}
 }
 
+func TestCreateGuestbookAfterAccountDeletionLeavesNoOrphan(t *testing.T) {
+	user, book := passwordFixture(t)
+	stale := user
+	if _, err := hardDeleteAccount(&user); err != nil {
+		t.Fatal(err)
+	}
+	late := Guestbook{WebsiteURL: "https://late.example.test"}
+	if err := createGuestbookForSession(&stale, &late); !errors.Is(err, ErrAdminSessionInvalid) {
+		t.Fatalf("create after deletion error = %v", err)
+	}
+	if users, books, _ := countAccountData(t, user, book.ID); users != 0 || books != 0 {
+		t.Fatalf("users=%d guestbooks=%d remain after deletion", users, books)
+	}
+}
+
 func TestHardDeleteAccountRequiresCurrentCredentials(t *testing.T) {
 	user, book := passwordFixture(t)
 	stale := user

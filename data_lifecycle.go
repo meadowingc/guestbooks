@@ -10,6 +10,7 @@ import (
 var ErrInvalidMessageSelection = errors.New("invalid message selection")
 var ErrAccountHasForeignReplies = errors.New("account messages have replies in other guestbooks")
 var ErrAccountChanged = errors.New("account changed during deletion")
+var ErrAdminSessionInvalid = errors.New("admin session is no longer valid")
 
 func activeGuestbooksQuery(tx *gorm.DB) *gorm.DB {
 	return tx.Model(&Guestbook{}).Where(`EXISTS (
@@ -113,6 +114,24 @@ func softDeleteMessages(guestbookID uint, messageIDs []uint) error {
 			}
 		}
 		return nil
+	})
+}
+
+// createGuestbookForSession inserts the guestbook only while the owner's
+// session still exists. Sharing the write lock with hardDeleteAccount ensures a
+// concurrent account deletion either sees the new guestbook or prevents it.
+func createGuestbookForSession(user *AdminUser, guestbook *Guestbook) error {
+	return writeTransaction(db, func(tx *gorm.DB) error {
+		var owners int64
+		if err := tx.Model(&AdminUser{}).Where("id = ? AND session_token = ?", user.ID, user.SessionToken).
+			Count(&owners).Error; err != nil {
+			return err
+		}
+		if owners != 1 {
+			return ErrAdminSessionInvalid
+		}
+		guestbook.AdminUserID = user.ID
+		return tx.Create(guestbook).Error
 	})
 }
 

@@ -380,8 +380,12 @@ func AdminCreateGuestbook(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		result := db.Create(&newGuestbook)
-		if result.Error != nil {
+		if err := createGuestbookForSession(adminUser, &newGuestbook); err != nil {
+			if errors.Is(err, ErrAdminSessionInvalid) {
+				clearSessionCookie(w)
+				authenticationRequired(w, r)
+				return
+			}
 			http.Error(w, "Error creating guestbook", http.StatusInternalServerError)
 			return
 		}
