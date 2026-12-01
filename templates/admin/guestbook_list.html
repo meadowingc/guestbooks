@@ -31,6 +31,9 @@
                         {{else}}
                             <span class="badge badge-success" title="Messages are auto-approved">Messages are auto-approved</span>
                         {{end}}
+                        {{if gt .SuspectedSpamMessages 0}}
+                            <span class="badge badge-error" title="Messages held by the spam filter">{{.SuspectedSpamMessages}} suspected spam</span>
+                        {{end}}
                     </div>
                 </div>
 

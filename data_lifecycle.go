@@ -11,6 +11,8 @@ var ErrInvalidMessageSelection = errors.New("invalid message selection")
 var ErrAccountHasForeignReplies = errors.New("account messages have replies in other guestbooks")
 var ErrAccountChanged = errors.New("account changed during deletion")
 var ErrAdminSessionInvalid = errors.New("admin session is no longer valid")
+var ErrSpamReplyNotAllowed = errors.New("cannot mark an owner reply as spam")
+var ErrSpamOrphanReplySelected = errors.New("cannot mark an owner reply as spam without its parent message")
 
 func activeGuestbooksQuery(tx *gorm.DB) *gorm.DB {
 	return tx.Model(&Guestbook{}).Where(`EXISTS (
@@ -44,76 +46,206 @@ func requireActiveGuestbook(tx *gorm.DB, guestbookID uint) error {
 		Where("guestbooks.id = ?", guestbookID).First(&book).Error
 }
 
-func softDeleteMessages(guestbookID uint, messageIDs []uint) error {
+func deduplicateMessageIDs(messageIDs []uint) ([]uint, map[uint]bool, error) {
 	if len(messageIDs) == 0 {
-		return ErrInvalidMessageSelection
+		return nil, nil, ErrInvalidMessageSelection
 	}
 	selected := make(map[uint]bool, len(messageIDs))
 	ids := make([]uint, 0, len(messageIDs))
 	for _, id := range messageIDs {
 		if id == 0 {
-			return ErrInvalidMessageSelection
+			return nil, nil, ErrInvalidMessageSelection
 		}
 		if !selected[id] {
 			selected[id] = true
 			ids = append(ids, id)
 		}
 	}
+	return ids, selected, nil
+}
+
+func softDeleteMessages(guestbookID uint, messageIDs []uint) error {
+	ids, selected, err := deduplicateMessageIDs(messageIDs)
+	if err != nil {
+		return err
+	}
 	return writeTransaction(db, func(tx *gorm.DB) error {
-		if err := requireActiveGuestbook(tx, guestbookID); err != nil {
+		return softDeleteMessagesTx(tx, guestbookID, ids, selected)
+	})
+}
+
+func softDeleteMessagesTx(tx *gorm.DB, guestbookID uint, ids []uint, selected map[uint]bool) error {
+	if err := requireActiveGuestbook(tx, guestbookID); err != nil {
+		return err
+	}
+	for start := 0; start < len(ids); start += 500 {
+		batch := ids[start:min(start+500, len(ids))]
+		var count int64
+		if err := activeMessagesQuery(tx).Where("messages.guestbook_id = ? AND messages.id IN ?", guestbookID, batch).
+			Count(&count).Error; err != nil {
 			return err
 		}
-		for start := 0; start < len(ids); start += 500 {
-			batch := ids[start:min(start+500, len(ids))]
-			var count int64
-			if err := activeMessagesQuery(tx).Where("messages.guestbook_id = ? AND messages.id IN ?", guestbookID, batch).
-				Count(&count).Error; err != nil {
-				return err
+		if count != int64(len(batch)) {
+			return ErrInvalidMessageSelection
+		}
+	}
+
+	// Include deleted intermediate ancestors so even historical deep replies cascade.
+	var messages []Message
+	if err := tx.Unscoped().Select("id", "parent_message_id", "deleted_at").
+		Where("guestbook_id = ?", guestbookID).Find(&messages).Error; err != nil {
+		return err
+	}
+	children := make(map[uint][]uint)
+	active := make(map[uint]bool, len(messages))
+	for _, message := range messages {
+		active[message.ID] = !message.DeletedAt.Valid
+		if message.ParentMessageID != nil {
+			children[*message.ParentMessageID] = append(children[*message.ParentMessageID], message.ID)
+		}
+	}
+	for i := 0; i < len(ids); i++ {
+		for _, child := range children[ids[i]] {
+			if !selected[child] {
+				selected[child] = true
+				ids = append(ids, child)
 			}
-			if count != int64(len(batch)) {
+		}
+	}
+	deletions := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		if active[id] {
+			deletions = append(deletions, id)
+		}
+	}
+	for start := 0; start < len(deletions); start += 500 {
+		batch := deletions[start:min(start+500, len(deletions))]
+		result := tx.Where("guestbook_id = ? AND id IN ?", guestbookID, batch).Delete(&Message{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != int64(len(batch)) {
+			return fmt.Errorf("message deletion affected %d rows, expected %d", result.RowsAffected, len(batch))
+		}
+	}
+	return nil
+}
+
+func requireOwnedActiveGuestbook(tx *gorm.DB, adminUserID uint, guestbookID uint) error {
+	if adminUserID == 0 || guestbookID == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	var book Guestbook
+	return activeGuestbooksQuery(tx).Select("guestbooks.id").
+		Where("guestbooks.id = ? AND guestbooks.admin_user_id = ?", guestbookID, adminUserID).
+		First(&book).Error
+}
+
+func loadOwnedSelectedMessagesTx(tx *gorm.DB, guestbookID uint, ids []uint) ([]Message, error) {
+	selectedMsgs := make([]Message, 0, len(ids))
+	for start := 0; start < len(ids); start += 500 {
+		batch := ids[start:min(start+500, len(ids))]
+		var batchMsgs []Message
+		if err := activeMessagesQuery(tx).
+			Where("messages.guestbook_id = ? AND messages.id IN ?", guestbookID, batch).
+			Order("messages.id asc").
+			Find(&batchMsgs).Error; err != nil {
+			return nil, err
+		}
+		if len(batchMsgs) != len(batch) {
+			return nil, ErrInvalidMessageSelection
+		}
+		selectedMsgs = append(selectedMsgs, batchMsgs...)
+	}
+	return selectedMsgs, nil
+}
+
+func approveMessagesWithHamTraining(adminUserID uint, guestbookID uint, messageIDs []uint) error {
+	ids, _, err := deduplicateMessageIDs(messageIDs)
+	if err != nil {
+		return err
+	}
+	return writeTransaction(db, func(tx *gorm.DB) error {
+		if err := requireOwnedActiveGuestbook(tx, adminUserID, guestbookID); err != nil {
+			return err
+		}
+		messages, err := loadOwnedSelectedMessagesTx(tx, guestbookID, ids)
+		if err != nil {
+			return err
+		}
+		for _, msg := range messages {
+			shouldTrainHam := msg.ParentMessageID == nil &&
+				(!msg.Approved || msg.SpamStatus == SpamStatusSuspected || msg.SpamStatus == SpamStatusSpam)
+			if msg.Approved && !shouldTrainHam {
+				continue
+			}
+			updates := map[string]any{"approved": true}
+			if shouldTrainHam {
+				updates["spam_status"] = SpamStatusHam
+			}
+			res := tx.Model(&Message{}).Where("id = ? AND guestbook_id = ?", msg.ID, guestbookID).Updates(updates)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
 				return ErrInvalidMessageSelection
 			}
-		}
-
-		// Include deleted intermediate ancestors so even historical deep replies cascade.
-		var messages []Message
-		if err := tx.Unscoped().Select("id", "parent_message_id", "deleted_at").
-			Where("guestbook_id = ?", guestbookID).Find(&messages).Error; err != nil {
-			return err
-		}
-		children := make(map[uint][]uint)
-		active := make(map[uint]bool, len(messages))
-		for _, message := range messages {
-			active[message.ID] = !message.DeletedAt.Valid
-			if message.ParentMessageID != nil {
-				children[*message.ParentMessageID] = append(children[*message.ParentMessageID], message.ID)
-			}
-		}
-		for i := 0; i < len(ids); i++ {
-			for _, child := range children[ids[i]] {
-				if !selected[child] {
-					selected[child] = true
-					ids = append(ids, child)
+			if shouldTrainHam {
+				if err := recordMessageSpamVerdictTx(tx, adminUserID, msg, SpamStatusHam); err != nil {
+					return err
 				}
 			}
 		}
-		deletions := make([]uint, 0, len(ids))
-		for _, id := range ids {
-			if active[id] {
-				deletions = append(deletions, id)
-			}
-		}
-		for start := 0; start < len(deletions); start += 500 {
-			batch := deletions[start:min(start+500, len(deletions))]
-			result := tx.Where("guestbook_id = ? AND id IN ?", guestbookID, batch).Delete(&Message{})
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != int64(len(batch)) {
-				return fmt.Errorf("message deletion affected %d rows, expected %d", result.RowsAffected, len(batch))
-			}
-		}
 		return nil
+	})
+}
+
+func markMessagesSpamAndDelete(adminUserID uint, guestbookID uint, messageIDs []uint) error {
+	ids, _, err := deduplicateMessageIDs(messageIDs)
+	if err != nil {
+		return err
+	}
+	return writeTransaction(db, func(tx *gorm.DB) error {
+		if err := requireOwnedActiveGuestbook(tx, adminUserID, guestbookID); err != nil {
+			return err
+		}
+		messages, err := loadOwnedSelectedMessagesTx(tx, guestbookID, ids)
+		if err != nil {
+			return err
+		}
+		visitorIDs := make([]uint, 0, len(messages))
+		visitorSelected := make(map[uint]bool, len(messages))
+		for _, msg := range messages {
+			if msg.ParentMessageID != nil {
+				continue
+			}
+			visitorIDs = append(visitorIDs, msg.ID)
+			visitorSelected[msg.ID] = true
+		}
+		if len(visitorIDs) == 0 {
+			return ErrSpamReplyNotAllowed
+		}
+		for _, msg := range messages {
+			if msg.ParentMessageID != nil {
+				if !visitorSelected[*msg.ParentMessageID] {
+					return ErrSpamOrphanReplySelected
+				}
+				continue
+			}
+			res := tx.Model(&Message{}).
+				Where("id = ? AND guestbook_id = ?", msg.ID, guestbookID).
+				Updates(map[string]any{"approved": false, "spam_status": SpamStatusSpam})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return ErrInvalidMessageSelection
+			}
+			if err := recordMessageSpamVerdictTx(tx, adminUserID, msg, SpamStatusSpam); err != nil {
+				return err
+			}
+		}
+		return softDeleteMessagesTx(tx, guestbookID, visitorIDs, visitorSelected)
 	})
 }
 
@@ -157,10 +289,30 @@ func hardDeleteAccount(user *AdminUser) ([]uint, error) {
 			if foreignReplies != 0 {
 				return ErrAccountHasForeignReplies
 			}
+			if tx.Migrator().HasTable(&SpamTrainingVote{}) {
+				if err := tx.Where("message_id IN (?)", ownedMessages).Delete(&SpamTrainingVote{}).Error; err != nil {
+					return err
+				}
+			}
 			if err := tx.Unscoped().Where("guestbook_id IN ?", guestbookIDs).Delete(&Message{}).Error; err != nil {
 				return err
 			}
 			if err := tx.Unscoped().Where("admin_user_id = ?", user.ID).Delete(&Guestbook{}).Error; err != nil {
+				return err
+			}
+		}
+		if tx.Migrator().HasTable(&SpamTrainingVote{}) {
+			if err := tx.Where("admin_user_id = ?", user.ID).Delete(&SpamTrainingVote{}).Error; err != nil {
+				return err
+			}
+		}
+		if tx.Migrator().HasTable(&SpamToken{}) {
+			if err := tx.Where("admin_user_id = ?", user.ID).Delete(&SpamToken{}).Error; err != nil {
+				return err
+			}
+		}
+		if tx.Migrator().HasTable(&SpamModelStat{}) {
+			if err := tx.Where("admin_user_id = ?", user.ID).Delete(&SpamModelStat{}).Error; err != nil {
 				return err
 			}
 		}

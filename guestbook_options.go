@@ -71,6 +71,9 @@ func readGuestbookOptions(r *http.Request, guestbook *Guestbook) error {
 			guestbook.EmailFieldHelp = strings.TrimSpace(r.PostForm.Get("emailFieldHelp"))
 		}
 	}
+	if r.PostForm.Has("spamFilterSettings") || r.PostForm.Has("spamFilterEnabled") {
+		guestbook.SpamFilterDisabled = r.PostForm.Get("spamFilterEnabled") != "on"
+	}
 
 	for _, field := range []struct {
 		name  string

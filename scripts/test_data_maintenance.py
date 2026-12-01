@@ -216,6 +216,55 @@ class DataMaintenanceTests(unittest.TestCase):
         self.assertIn("Unattributable messages with missing guestbooks: 1", result.stdout)
         self.assertIn((501, 999, None, "unattributable@example.test", None), self.rows()["messages"])
 
+    def test_purge_cleans_spam_training_tables_when_present(self):
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.executescript(
+                """
+                CREATE TABLE spam_training_votes (
+                    id INTEGER PRIMARY KEY,
+                    vote_key TEXT UNIQUE,
+                    message_id INTEGER,
+                    admin_user_id INTEGER,
+                    label TEXT,
+                    tokens_json TEXT
+                );
+                CREATE TABLE spam_tokens (
+                    admin_user_id INTEGER,
+                    token TEXT,
+                    spam_count INTEGER,
+                    ham_count INTEGER,
+                    PRIMARY KEY (admin_user_id, token)
+                );
+                CREATE TABLE spam_model_stats (
+                    admin_user_id INTEGER PRIMARY KEY,
+                    spam_docs INTEGER,
+                    ham_docs INTEGER
+                );
+                INSERT INTO spam_training_votes VALUES
+                    (1, 'seed:baseline:1', 0, 0, 'spam', '["word:casino"]'),
+                    (2, 'msg:101', 101, 1, 'ham', '["word:hello"]'),
+                    (3, 'msg:999', 999, 1, 'spam', '["word:spam"]'),
+                    (4, 'msg:201', 201, 2, 'ham', '["word:keep"]');
+                INSERT INTO spam_tokens VALUES
+                    (0, 'word:casino', 1, 0),
+                    (1, 'word:hello', 0, 1),
+                    (2, 'word:keep', 0, 1);
+                INSERT INTO spam_model_stats VALUES
+                    (0, 32, 36),
+                    (1, 1, 1),
+                    (2, 0, 1);
+                """
+            )
+        result = self.run_script("hard_delete_all_data_for_username.py", "target")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with closing(sqlite3.connect(self.database)) as connection:
+            votes = connection.execute("SELECT id, admin_user_id FROM spam_training_votes ORDER BY id").fetchall()
+            tokens = connection.execute("SELECT admin_user_id, token FROM spam_tokens ORDER BY admin_user_id").fetchall()
+            stats = connection.execute("SELECT admin_user_id FROM spam_model_stats ORDER BY admin_user_id").fetchall()
+        self.assertEqual(votes, [(1, 0), (4, 2)])
+        self.assertEqual(tokens, [(0, "word:casino"), (2, "word:keep")])
+        self.assertEqual(stats, [(0,), (2,)])
+
 
 if __name__ == "__main__":
     unittest.main()

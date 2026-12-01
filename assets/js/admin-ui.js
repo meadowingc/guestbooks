@@ -9,7 +9,13 @@ document.addEventListener('DOMContentLoaded', function() {
             throw new Error('This form has expired. Reload the page and sign in if needed before retrying.');
         }
         const type = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-        if (!response.ok) throw new Error('The operation failed. Your selection has been preserved; please try again.');
+        if (!response.ok) {
+            if (response.status === 400 && type === 'text/plain') {
+                const detail = (await response.text()).trim();
+                if (detail) throw new Error(detail);
+            }
+            throw new Error('The operation failed. Your selection has been preserved; please try again.');
+        }
         if (type === 'text/plain') {
             if ((await response.text()).trim() === expectedText) return;
         } else if (type === 'application/json') {
@@ -27,7 +33,13 @@ document.addEventListener('DOMContentLoaded', function() {
         const bulkActions = document.getElementById('bulk-actions');
         const selectedCountSpan = document.getElementById('selected-count');
         const bulkApproveBtn = document.getElementById('bulk-approve-btn');
+        const bulkSpamBtn = document.getElementById('bulk-spam-btn');
         const bulkDeleteBtn = document.getElementById('bulk-delete-btn');
+        const setBulkButtonsDisabled = (disabled) => {
+            if (bulkApproveBtn) bulkApproveBtn.disabled = disabled;
+            if (bulkSpamBtn) bulkSpamBtn.disabled = disabled;
+            if (bulkDeleteBtn) bulkDeleteBtn.disabled = disabled;
+        };
         
         // Track selected message IDs
         let selectedMessageIds = new Set();
@@ -101,8 +113,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const guestbookId = window.location.pathname.split('/')[3];
                 const messageIds = Array.from(selectedMessageIds);
 
-                bulkApproveBtn.disabled = true;
-                bulkDeleteBtn.disabled = true;
+                setBulkButtonsDisabled(true);
                 bulkApproveBtn.innerHTML = '<span class="spinner"></span> Approving...';
 
                 fetch(`/admin/guestbook/${guestbookId}/messages/bulk-approve`, {
@@ -129,10 +140,110 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (window.showToast) {
                         window.showToast(error.message, 'error');
                     }
-                    bulkApproveBtn.disabled = false;
-                    bulkDeleteBtn.disabled = false;
+                    setBulkButtonsDisabled(false);
                     bulkApproveBtn.innerHTML = 'Approve Selected';
                 });
+            });
+        }
+
+        // Handle bulk spam button
+        if (bulkSpamBtn) {
+            bulkSpamBtn.addEventListener('click', function() {
+                const count = selectedMessageIds.size;
+
+                if (count === 0) return;
+
+                const modal = document.createElement('div');
+                modal.style.cssText = `
+                    position: fixed;
+                    top: 0;
+                    left: 0;
+                    right: 0;
+                    bottom: 0;
+                    background: rgba(0, 0, 0, 0.5);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    z-index: 10000;
+                    animation: fadeIn 0.2s ease;
+                `;
+
+                const dialog = document.createElement('div');
+                dialog.style.cssText = `
+                    background: white;
+                    border-radius: var(--border-radius);
+                    padding: 2rem;
+                    max-width: 420px;
+                    box-shadow: var(--shadow-lg);
+                    animation: slideIn 0.3s ease;
+                `;
+
+                dialog.innerHTML = `
+                    <h3 style="margin-top: 0; color: var(--warning-color);">🛡️ Mark Selected as Spam</h3>
+                    <p style="color: var(--gray-700);">Mark <strong>${count} selected message${count !== 1 ? 's' : ''}</strong> as spam and delete them (including any replies)? This also trains the spam filter to catch similar messages.</p>
+                    <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1.5rem;">
+                        <button class="btn btn-outline" id="cancel-bulk-spam">Cancel</button>
+                        <button class="btn btn-warning" id="confirm-bulk-spam">Mark ${count} as Spam</button>
+                    </div>
+                `;
+
+                modal.appendChild(dialog);
+                document.body.appendChild(modal);
+
+                document.getElementById('cancel-bulk-spam').onclick = () => modal.remove();
+
+                document.getElementById('confirm-bulk-spam').onclick = () => {
+                    modal.remove();
+
+                    const guestbookId = window.location.pathname.split('/')[3];
+                    const messageIds = Array.from(selectedMessageIds);
+
+                    setBulkButtonsDisabled(true);
+                    bulkSpamBtn.innerHTML = '<span class="spinner"></span> Marking Spam...';
+
+                    fetch(`/admin/guestbook/${guestbookId}/messages/bulk-spam`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-Token': csrfToken,
+                        },
+                        body: JSON.stringify({ message_ids: messageIds })
+                    })
+                    .then(response => confirmMutation(response, 'Messages marked as spam'))
+                    .then(() => {
+                        messageIds.forEach(id => {
+                            const messageCard = messagesContainer.querySelector(`.message-row[data-message-id="${id}"]`);
+                            if (messageCard) {
+                                messageCard.style.animation = 'fadeOut 0.3s ease';
+                                messageCard.remove();
+                            }
+                        });
+
+                        selectedMessageIds.clear();
+                        updateBulkActionsUI();
+
+                        if (window.showToast) {
+                            window.showToast(`Marked ${count} message${count !== 1 ? 's' : ''} as spam and deleted them.`, 'success');
+                        }
+
+                        setTimeout(() => {
+                            window.location.reload();
+                        }, 1000);
+                    })
+                    .catch(error => {
+                        console.error('Error:', error);
+                        if (window.showToast) {
+                            window.showToast(error.message, 'error');
+                        }
+                        setBulkButtonsDisabled(false);
+                        bulkSpamBtn.innerHTML = 'Mark Spam';
+                    });
+                };
+
+                modal.onclick = (e) => {
+                    if (e.target === modal) modal.remove();
+                };
             });
         }
         
@@ -193,8 +304,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     const messageIds = Array.from(selectedMessageIds);
                     
                     // Show loading state
-                    bulkDeleteBtn.disabled = true;
-                    bulkApproveBtn.disabled = true;
+                    setBulkButtonsDisabled(true);
                     bulkDeleteBtn.innerHTML = '<span class="spinner"></span> Deleting...';
                     
                     fetch(`/admin/guestbook/${guestbookId}/messages/bulk-delete`, {
@@ -236,8 +346,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         if (window.showToast) {
                             window.showToast(error.message, 'error');
                         }
-                        bulkDeleteBtn.disabled = false;
-                        bulkApproveBtn.disabled = false;
+                        setBulkButtonsDisabled(false);
                         bulkDeleteBtn.innerHTML = 'Delete Selected';
                     });
                 };
@@ -362,12 +471,19 @@ document.addEventListener('DOMContentLoaded', function() {
                 animation: slideIn 0.3s ease;
             `;
             
+            const isSpamConfirm = btn.dataset.confirmKind === 'spam';
+            const modalTitle = isSpamConfirm ? '🛡️ Mark as Spam' : '⚠️ Confirm Deletion';
+            const modalBody = isSpamConfirm
+                ? 'Mark this message as spam and delete it (including any replies)? It will also train your spam filter. This action cannot be undone.'
+                : 'Are you sure you want to delete this? Deleting a guestbook or parent message also deletes its replies. This action cannot be undone.';
+            const confirmLabel = isSpamConfirm ? 'Mark Spam' : 'Delete';
+
             dialog.innerHTML = `
-                <h3 style="margin-top: 0; color: var(--error-color);">⚠️ Confirm Deletion</h3>
-                <p style="color: var(--gray-700);">Are you sure you want to delete this? Deleting a guestbook or parent message also deletes its replies. This action cannot be undone.</p>
+                <h3 style="margin-top: 0; color: var(--error-color);">${modalTitle}</h3>
+                <p style="color: var(--gray-700);">${modalBody}</p>
                 <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1.5rem;">
                     <button class="btn btn-outline" id="cancel-btn">Cancel</button>
-                    <button class="btn btn-danger" id="confirm-btn">Delete</button>
+                    <button class="btn btn-danger" id="confirm-btn">${confirmLabel}</button>
                 </div>
             `;
             

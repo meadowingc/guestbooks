@@ -185,7 +185,21 @@
         </div>
 
         <div class="form-section">
-            <h4>Anti-Bot Verification</h4>
+            <h4>Anti-Bot &amp; Spam Protection</h4>
+
+            <div class="form-group">
+                <input type="hidden" name="spamFilterSettings" value="1">
+                <label style="display: flex; align-items: center; cursor: pointer;">
+                    <input type="checkbox" id="spamFilterEnabled" name="spamFilterEnabled"
+                        {{if or (not $isEditing) .Data.SpamFilterEnabled}}checked{{end}}>
+                    <span>Enable automatic spam filter</span>
+                </label>
+                <div class="form-hint">
+                    Automatically holds likely spam messages as <strong>Pending (Suspected Spam)</strong> so you can review or approve any false positives.
+                </div>
+            </div>
+
+            <hr style="margin: 1em 0;">
 
             <div class="form-group">
                 <label style="display: flex; align-items: center; cursor: pointer;">

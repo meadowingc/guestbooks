@@ -276,15 +276,17 @@ func AdminGuestbookList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type GuestbookListItem struct {
-		Guestbook       Guestbook
-		TotalMessages   int64
-		PendingMessages int64
+		Guestbook             Guestbook
+		TotalMessages         int64
+		PendingMessages       int64
+		SuspectedSpamMessages int64
 	}
 
 	items := make([]GuestbookListItem, 0, len(guestbooks))
 	for _, g := range guestbooks {
 		var total int64
 		var pending int64
+		var suspectedSpam int64
 		if err := activeMessagesQuery(db).Where("messages.guestbook_id = ?", g.ID).Count(&total).Error; err != nil {
 			recordLookupError(w, err, "message counts")
 			return
@@ -293,11 +295,16 @@ func AdminGuestbookList(w http.ResponseWriter, r *http.Request) {
 			recordLookupError(w, err, "message counts")
 			return
 		}
+		if err := activeMessagesQuery(db).Where("messages.guestbook_id = ? AND messages.approved = ? AND messages.spam_status = ?", g.ID, false, SpamStatusSuspected).Count(&suspectedSpam).Error; err != nil {
+			recordLookupError(w, err, "message counts")
+			return
+		}
 
 		items = append(items, GuestbookListItem{
-			Guestbook:       g,
-			TotalMessages:   total,
-			PendingMessages: pending,
+			Guestbook:             g,
+			TotalMessages:         total,
+			PendingMessages:       pending,
+			SuspectedSpamMessages: suspectedSpam,
 		})
 	}
 
@@ -573,9 +580,11 @@ func AdminUpdateGuestbook(w http.ResponseWriter, r *http.Request) {
 	result = db.Model(&Guestbook{}).Where("id = ? AND admin_user_id = ?", guestbook.ID, currentUser.ID).
 		Updates(map[string]any{
 			"website_url": guestbook.WebsiteURL, "requires_approval": guestbook.RequiresApproval,
-			"title":       guestbook.Title,
-			"pow_enabled": guestbook.PowEnabled, "challenge_question": guestbook.ChallengeQuestion,
-			"challenge_hint": guestbook.ChallengeHint, "challenge_failed_message": guestbook.ChallengeFailedMessage,
+			"title":                guestbook.Title,
+			"pow_enabled":          guestbook.PowEnabled,
+			"spam_filter_disabled": guestbook.SpamFilterDisabled,
+			"challenge_question":   guestbook.ChallengeQuestion,
+			"challenge_hint":       guestbook.ChallengeHint, "challenge_failed_message": guestbook.ChallengeFailedMessage,
 			"challenge_answer": guestbook.ChallengeAnswer, "custom_page_css": guestbook.CustomPageCSS,
 			"submission_action": guestbook.SubmissionAction, "submission_message": guestbook.SubmissionMessage,
 			"submission_redirect_url": guestbook.SubmissionRedirectURL, "collect_email": guestbook.CollectEmail,
@@ -657,17 +666,77 @@ func AdminEditMessage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		result = activeMessagesQuery(db.WithContext(r.Context())).
-			Where("messages.id = ? AND messages.guestbook_id = ?", message.ID, guestbook.ID).
-			Where("EXISTS (SELECT 1 FROM guestbooks WHERE guestbooks.id = messages.guestbook_id AND guestbooks.admin_user_id = ?)", currentUser.ID).
-			Updates(map[string]any{"name": name, "text": text, "website": websitePtr, "approved": isApproved})
-		if result.Error != nil {
-			http.Error(w, "Error updating message", http.StatusInternalServerError)
-			return
-		}
-		if result.RowsAffected != 1 {
-			http.Error(w, "The message was deleted or changed. Reload before retrying.", http.StatusConflict)
-			return
+		newSpamStatus := message.SpamStatus
+		if message.ParentMessageID != nil {
+			result = activeMessagesQuery(db.WithContext(r.Context())).
+				Where("messages.id = ? AND messages.guestbook_id = ?", message.ID, guestbook.ID).
+				Where("EXISTS (SELECT 1 FROM guestbooks WHERE guestbooks.id = messages.guestbook_id AND guestbooks.admin_user_id = ?)", currentUser.ID).
+				Updates(map[string]any{
+					"name":        name,
+					"text":        text,
+					"website":     websitePtr,
+					"approved":    isApproved,
+					"spam_status": newSpamStatus,
+				})
+			if result.Error != nil {
+				http.Error(w, "Error updating message", http.StatusInternalServerError)
+				return
+			}
+			if result.RowsAffected != 1 {
+				http.Error(w, "The message was deleted or changed. Reload before retrying.", http.StatusConflict)
+				return
+			}
+		} else {
+			if isApproved {
+				newSpamStatus = SpamStatusHam
+			} else if message.SpamStatus == SpamStatusHam {
+				newSpamStatus = SpamStatusNone
+			}
+			contentChanged := message.Name != name || message.Text != text
+			err := writeTransaction(db.WithContext(r.Context()), func(tx *gorm.DB) error {
+				res := activeMessagesQuery(tx).
+					Where("messages.id = ? AND messages.guestbook_id = ?", message.ID, guestbook.ID).
+					Where("EXISTS (SELECT 1 FROM guestbooks WHERE guestbooks.id = messages.guestbook_id AND guestbooks.admin_user_id = ?)", currentUser.ID).
+					Updates(map[string]any{
+						"name":        name,
+						"text":        text,
+						"website":     websitePtr,
+						"approved":    isApproved,
+						"spam_status": newSpamStatus,
+					})
+				if res.Error != nil {
+					return res.Error
+				}
+				if res.RowsAffected != 1 {
+					return ErrInvalidMessageSelection
+				}
+				if !isApproved || contentChanged {
+					if err := unlearnMessageSpamVerdictByIDTx(tx, message.ID); err != nil {
+						return err
+					}
+				}
+				if isApproved {
+					updated := message
+					updated.Name = name
+					updated.Text = text
+					updated.Website = websitePtr
+					updated.Approved = true
+					updated.SpamStatus = SpamStatusHam
+					if err := recordMessageSpamVerdictTx(tx, currentUser.ID, updated, SpamStatusHam); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				if errors.Is(err, ErrInvalidMessageSelection) {
+					http.Error(w, "The message was deleted or changed. Reload before retrying.", http.StatusConflict)
+					return
+				}
+				log.Printf("Update message=%d and spam training: %v", message.ID, err)
+				http.Error(w, "Error updating message", http.StatusInternalServerError)
+				return
+			}
 		}
 
 		// Invalidate cache for this guestbook since message was edited
@@ -675,6 +744,100 @@ func AdminEditMessage(w http.ResponseWriter, r *http.Request) {
 
 		http.Redirect(w, r, "/admin/guestbook/"+guestbookID, http.StatusSeeOther)
 	}
+}
+
+func AdminApproveMessage(w http.ResponseWriter, r *http.Request) {
+	guestbookID := chi.URLParam(r, "guestbookID")
+	messageID := chi.URLParam(r, "messageID")
+
+	var guestbook Guestbook
+	if err := db.First(&guestbook, guestbookID).Error; err != nil {
+		http.Error(w, "Guestbook not found", http.StatusNotFound)
+		return
+	}
+
+	currentUser := getSignedInAdminOrFail(r)
+	if guestbook.AdminUserID != currentUser.ID {
+		http.Error(w, "You don't own this guestbook", http.StatusUnauthorized)
+		return
+	}
+
+	var message Message
+	if err := db.First(&message, messageID).Error; err != nil {
+		http.Error(w, "Message not found", http.StatusNotFound)
+		return
+	}
+	if message.GuestbookID != guestbook.ID {
+		http.Error(w, "Message does not belong to this guestbook", http.StatusBadRequest)
+		return
+	}
+
+	log.Printf("admin=%d username=%q action=approve_message guestbook_id=%d message_id=%d",
+		currentUser.ID, currentUser.Username, guestbook.ID, message.ID)
+
+	if err := approveMessagesWithHamTraining(currentUser.ID, guestbook.ID, []uint{message.ID}); err != nil {
+		if errors.Is(err, ErrInvalidMessageSelection) || errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "Message not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("Approve message=%d: %v", message.ID, err)
+		http.Error(w, "Error approving message", http.StatusInternalServerError)
+		return
+	}
+
+	messageCache.InvalidateGuestbook(guestbook.ID)
+	http.Redirect(w, r, "/admin/guestbook/"+guestbookID, http.StatusSeeOther)
+}
+
+func AdminMarkMessageSpam(w http.ResponseWriter, r *http.Request) {
+	guestbookID := chi.URLParam(r, "guestbookID")
+	messageID := chi.URLParam(r, "messageID")
+
+	var guestbook Guestbook
+	if err := db.First(&guestbook, guestbookID).Error; err != nil {
+		http.Error(w, "Guestbook not found", http.StatusNotFound)
+		return
+	}
+
+	currentUser := getSignedInAdminOrFail(r)
+	if guestbook.AdminUserID != currentUser.ID {
+		http.Error(w, "You don't own this guestbook", http.StatusUnauthorized)
+		return
+	}
+
+	var message Message
+	if err := db.First(&message, messageID).Error; err != nil {
+		http.Error(w, "Message not found", http.StatusNotFound)
+		return
+	}
+	if message.GuestbookID != guestbook.ID {
+		http.Error(w, "Message does not belong to this guestbook", http.StatusBadRequest)
+		return
+	}
+	if message.ParentMessageID != nil {
+		http.Error(w, "Cannot mark an owner reply as spam", http.StatusBadRequest)
+		return
+	}
+
+	log.Printf("admin=%d username=%q action=spam_message guestbook_id=%d message_id=%d",
+		currentUser.ID, currentUser.Username, guestbook.ID, message.ID)
+
+	if err := markMessagesSpamAndDelete(currentUser.ID, guestbook.ID, []uint{message.ID}); err != nil {
+		if errors.Is(err, ErrSpamReplyNotAllowed) {
+			http.Error(w, "Cannot mark an owner reply as spam", http.StatusBadRequest)
+			return
+		}
+		if errors.Is(err, ErrInvalidMessageSelection) || errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "Message not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("Mark spam message=%d: %v", message.ID, err)
+		http.Error(w, "Error marking message as spam", http.StatusInternalServerError)
+		return
+	}
+
+	messageCache.InvalidateGuestbook(guestbook.ID)
+	http.Redirect(w, r, "/admin/guestbook/"+guestbookID, http.StatusSeeOther)
 }
 
 func AdminDeleteMessage(w http.ResponseWriter, r *http.Request) {
@@ -818,35 +981,9 @@ func AdminBulkDeleteMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse the request body
-	var requestBody struct {
-		MessageIDs []string `json:"message_ids"`
-	}
-
-	err := json.NewDecoder(r.Body).Decode(&requestBody)
-	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	messageIDs, ok := decodeBulkMessageIDs(w, r, "No messages specified for deletion")
+	if !ok {
 		return
-	}
-
-	if len(requestBody.MessageIDs) == 0 {
-		http.Error(w, "No messages specified for deletion", http.StatusBadRequest)
-		return
-	}
-
-	// Convert string IDs to uints and validate all messages belong to this guestbook
-	var messageIDs []uint
-	seen := make(map[uint]bool)
-	for _, idStr := range requestBody.MessageIDs {
-		id, err := parsePositiveID(idStr)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Invalid message ID: %s", idStr), http.StatusBadRequest)
-			return
-		}
-		if !seen[id] {
-			messageIDs = append(messageIDs, id)
-			seen[id] = true
-		}
 	}
 
 	// Verify all messages belong to this guestbook
@@ -864,9 +1001,17 @@ func AdminBulkDeleteMessages(w http.ResponseWriter, r *http.Request) {
 		currentUser.ID, currentUser.Username, guestbook.ID, len(messageIDs), messageIDs)
 
 	// Delete messages in a transaction
-	err = softDeleteMessages(guestbook.ID, messageIDs)
+	err := softDeleteMessages(guestbook.ID, messageIDs)
 
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "Guestbook not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, ErrInvalidMessageSelection) {
+			http.Error(w, "Some messages do not belong to this guestbook", http.StatusBadRequest)
+			return
+		}
 		http.Error(w, "Error deleting messages", http.StatusInternalServerError)
 		return
 	}
@@ -876,6 +1021,49 @@ func AdminBulkDeleteMessages(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("Messages deleted successfully"))
+}
+
+const (
+	maxBulkMessageIDs   = 500
+	maxBulkRequestBytes = 64 * 1024
+)
+
+func decodeBulkMessageIDs(w http.ResponseWriter, r *http.Request, emptyMsg string) ([]uint, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBulkRequestBytes)
+	var requestBody struct {
+		MessageIDs []string `json:"message_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return nil, false
+		}
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return nil, false
+	}
+	if len(requestBody.MessageIDs) == 0 {
+		http.Error(w, emptyMsg, http.StatusBadRequest)
+		return nil, false
+	}
+	messageIDs := make([]uint, 0, min(len(requestBody.MessageIDs), maxBulkMessageIDs+1))
+	seen := make(map[uint]bool, min(len(requestBody.MessageIDs), maxBulkMessageIDs+1))
+	for _, idStr := range requestBody.MessageIDs {
+		id, err := parsePositiveID(idStr)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Invalid message ID: %s", idStr), http.StatusBadRequest)
+			return nil, false
+		}
+		if !seen[id] {
+			if len(messageIDs) >= maxBulkMessageIDs {
+				http.Error(w, fmt.Sprintf("Too many messages selected at once (maximum %d)", maxBulkMessageIDs), http.StatusBadRequest)
+				return nil, false
+			}
+			messageIDs = append(messageIDs, id)
+			seen[id] = true
+		}
+	}
+	return messageIDs, true
 }
 
 func AdminBulkApproveMessages(w http.ResponseWriter, r *http.Request) {
@@ -894,33 +1082,9 @@ func AdminBulkApproveMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var requestBody struct {
-		MessageIDs []string `json:"message_ids"`
-	}
-
-	err := json.NewDecoder(r.Body).Decode(&requestBody)
-	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	messageIDs, ok := decodeBulkMessageIDs(w, r, "No messages specified for approval")
+	if !ok {
 		return
-	}
-
-	if len(requestBody.MessageIDs) == 0 {
-		http.Error(w, "No messages specified for approval", http.StatusBadRequest)
-		return
-	}
-
-	messageIDs := make([]uint, 0, len(requestBody.MessageIDs))
-	seen := make(map[uint]bool)
-	for _, idStr := range requestBody.MessageIDs {
-		id, err := parsePositiveID(idStr)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Invalid message ID: %s", idStr), http.StatusBadRequest)
-			return
-		}
-		if !seen[id] {
-			messageIDs = append(messageIDs, id)
-			seen[id] = true
-		}
 	}
 
 	var count int64
@@ -937,10 +1101,15 @@ func AdminBulkApproveMessages(w http.ResponseWriter, r *http.Request) {
 	log.Printf("admin=%d username=%q action=bulk_approve_messages guestbook_id=%d message_count=%d message_ids=%v",
 		currentUser.ID, currentUser.Username, guestbook.ID, len(messageIDs), messageIDs)
 
-	result = db.Model(&Message{}).
-		Where("id IN ? AND guestbook_id = ?", messageIDs, guestbook.ID).
-		Update("approved", true)
-	if result.Error != nil {
+	if err := approveMessagesWithHamTraining(currentUser.ID, guestbook.ID, messageIDs); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "Guestbook not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, ErrInvalidMessageSelection) {
+			http.Error(w, "Some messages do not belong to this guestbook", http.StatusBadRequest)
+			return
+		}
 		http.Error(w, "Error approving messages", http.StatusInternalServerError)
 		return
 	}
@@ -949,6 +1118,56 @@ func AdminBulkApproveMessages(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("Messages approved successfully"))
+}
+
+func AdminBulkSpamMessages(w http.ResponseWriter, r *http.Request) {
+	guestbookID := chi.URLParam(r, "guestbookID")
+
+	var guestbook Guestbook
+	if err := db.First(&guestbook, guestbookID).Error; err != nil {
+		http.Error(w, "Guestbook not found", http.StatusNotFound)
+		return
+	}
+
+	currentUser := getSignedInAdminOrFail(r)
+	if guestbook.AdminUserID != currentUser.ID {
+		http.Error(w, "You don't own this guestbook", http.StatusUnauthorized)
+		return
+	}
+
+	messageIDs, ok := decodeBulkMessageIDs(w, r, "No messages specified for spam moderation")
+	if !ok {
+		return
+	}
+
+	log.Printf("admin=%d username=%q action=bulk_spam_messages guestbook_id=%d message_count=%d message_ids=%v",
+		currentUser.ID, currentUser.Username, guestbook.ID, len(messageIDs), messageIDs)
+
+	if err := markMessagesSpamAndDelete(currentUser.ID, guestbook.ID, messageIDs); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "Guestbook not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, ErrSpamOrphanReplySelected) {
+			http.Error(w, "Cannot mark an owner reply as spam unless its parent message is also selected", http.StatusBadRequest)
+			return
+		}
+		if errors.Is(err, ErrSpamReplyNotAllowed) {
+			http.Error(w, "Select at least one visitor message to mark as spam", http.StatusBadRequest)
+			return
+		}
+		if errors.Is(err, ErrInvalidMessageSelection) {
+			http.Error(w, "Some messages do not belong to this guestbook", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "Error marking messages as spam", http.StatusInternalServerError)
+		return
+	}
+
+	messageCache.InvalidateGuestbook(guestbook.ID)
+
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("Messages marked as spam"))
 }
 
 func AdminUserSettings(w http.ResponseWriter, r *http.Request) {
@@ -986,8 +1205,10 @@ func AdminUserSettings(w http.ResponseWriter, r *http.Request) {
 	if section == "" || section == "email" {
 		updatedUser.Email = strings.TrimSpace(r.FormValue("email"))
 		updatedUser.EmailNotifications = r.FormValue("notify") == "on"
+		updatedUser.EmailNotifySpam = r.FormValue("notify_spam") == "on"
 		updates["email"] = updatedUser.Email
 		updates["email_notifications"] = updatedUser.EmailNotifications
+		updates["email_notify_spam"] = updatedUser.EmailNotifySpam
 	}
 	hasChangedEmail := currentUser.Email != updatedUser.Email
 	if hasChangedEmail {

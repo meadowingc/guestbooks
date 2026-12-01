@@ -15,6 +15,9 @@ import (
 )
 
 func runApplication() error {
+	if len(os.Args) > 1 && os.Args[1] == "spam-seed" {
+		return runSpamSeed(os.Args[2:], os.Stdout)
+	}
 	if err := loadConfiguration(); err != nil {
 		return err
 	}
@@ -22,7 +25,7 @@ func runApplication() error {
 		if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 			return checkHealth()
 		}
-		return errors.New("usage: guestbooks [healthcheck]")
+		return errors.New("usage: guestbooks [healthcheck | spam-seed --database <path> [--source-db <path>] [--include-baseline] [--dry-run]]")
 	}
 	if err := initDatabase(); err != nil {
 		return err

@@ -254,6 +254,18 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 		GuestbookID: guestbook.ID,
 		Approved:    !guestbook.RequiresApproval,
 	}
+	if guestbook.SpamFilterEnabled() {
+		spamScore, suspectedSpam, spamErr := classifySubmissionSpam(db.WithContext(r.Context()), guestbook.AdminUserID, name, text)
+		if spamErr != nil {
+			log.Printf("Spam filter evaluation failed for guestbook=%d: %v", guestbook.ID, spamErr)
+		} else {
+			message.SpamScore = spamScore
+			if suspectedSpam {
+				message.Approved = false
+				message.SpamStatus = SpamStatusSuspected
+			}
+		}
+	}
 	saveErr := writeTransaction(db.WithContext(r.Context()), func(tx *gorm.DB) error {
 		var count int64
 		if err := activeGuestbooksQuery(tx).Where("id = ?", guestbook.ID).
@@ -307,19 +319,34 @@ type submissionFeedback struct {
 	RedirectURL string `json:"redirectUrl"`
 }
 
-func notifyGuestbookOwner(guestbook Guestbook, message Message, adminUser AdminUser) error {
+func buildOwnerNotificationMail(guestbook Guestbook, message Message, adminUser AdminUser) (subject string, body string, shouldSend bool, err error) {
 	if !adminUser.EmailNotifications || !adminUser.EmailVerified || adminUser.Email == "" {
-		return nil
+		return "", "", false, nil
 	}
-	body, err := messageNotificationBody(guestbook, message)
+	if message.SpamStatus == SpamStatusSuspected && !adminUser.EmailNotifySpam {
+		return "", "", false, nil
+	}
+	body, err = messageNotificationBody(guestbook, message)
 	if err != nil {
+		return "", "", false, err
+	}
+	subject = "[Guestbooks] New message on guestbook '" + guestbook.WebsiteURL + "'"
+	if message.SpamStatus == SpamStatusSuspected {
+		subject = "[Guestbooks] [Suspected Spam] New message on guestbook '" + guestbook.WebsiteURL + "'"
+	}
+	return subject, body, true, nil
+}
+
+func notifyGuestbookOwner(guestbook Guestbook, message Message, adminUser AdminUser) error {
+	subject, body, shouldSend, err := buildOwnerNotificationMail(guestbook, message, adminUser)
+	if err != nil || !shouldSend {
 		return err
 	}
 	if constants.DEBUG_MODE {
 		log.Printf("Debug mode: notification for guestbook=%d message=%d not sent", guestbook.ID, message.ID)
 	} else {
 		return queueMail(fmt.Sprintf("notification for guestbook=%d message=%d", guestbook.ID, message.ID), func(ctx context.Context) error {
-			return SendMailContext(ctx, []string{adminUser.Email}, "[Guestbooks] New message on guestbook '"+guestbook.WebsiteURL+"'", body)
+			return SendMailContext(ctx, []string{adminUser.Email}, subject, body)
 		})
 	}
 	return nil
@@ -338,6 +365,7 @@ func messageNotificationBody(guestbook Guestbook, message Message) (string, erro
 		MessageID            uint
 		MessageName          string
 		MessageNeedsApproval bool
+		SuspectedSpam        bool
 		MessageText          string
 		SubmitterText        string
 		SupportURL           string
@@ -347,7 +375,8 @@ func messageNotificationBody(guestbook Guestbook, message Message) (string, erro
 		GuestbookURL:         guestbook.WebsiteURL,
 		MessageID:            message.ID,
 		MessageName:          message.Name,
-		MessageNeedsApproval: guestbook.RequiresApproval && !message.Approved,
+		MessageNeedsApproval: !message.Approved,
+		SuspectedSpam:        message.SpamStatus == SpamStatusSuspected,
 		MessageText:          message.Text,
 		SubmitterText:        submitterText,
 		SupportURL:           appConfig.SupportURL,
@@ -356,7 +385,9 @@ func messageNotificationBody(guestbook Guestbook, message Message) (string, erro
 	// Define your template string
 	tmpl := `
 Hi! Someone has just submitted a new message on your guestbook '{{.GuestbookURL}}'.
-
+{{if .SuspectedSpam}}
+Note: The spam filter held this message as suspected spam.
+{{end}}
 From: {{.MessageName}} {{.SubmitterText}}
 ===BEGIN MESSAGE===
 {{.MessageText}}

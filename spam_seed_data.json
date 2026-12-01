@@ -1,0 +1,320 @@
+{
+  "version": 3,
+  "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
+  "spam": [
+    {
+      "name": "BestOnlineCasino",
+      "text": "Claim your $3000 welcome bonus and 150 free spins right now! Instant crypto payouts, VIP slots, roulette, and sports betting at <a href=\"https://casino-promo.example/welcome\">Mega Bonus Casino</a>."
+    },
+    {
+      "name": "CryptoSignalsVIP",
+      "text": "Earn $500 to $2500 daily with automated USDT and BTC arbitrage signals! Join our official Telegram VIP channel for guaranteed passive income: https://signals-vip.example/profit"
+    },
+    {
+      "name": "SEO Backlink Service",
+      "text": "Want your website on page #1 of Google? Buy 10,000 high DA dofollow backlinks, guest posts, and PBN links for only $29! Order now at [url=https://seo-rank.example]Cheap SEO Backlinks[/url]."
+    },
+    {
+      "name": "PharmacyExpress24",
+      "text": "Buy cheap Viagra, Cialis, Xanax, and weight loss pills online without prescription! Discreet worldwide shipping and 70% discount today: <a href=\"https://rx-shop.example/meds\">Order Meds Online</a>."
+    },
+    {
+      "name": "https://adult-cams.example",
+      "text": "Hot single girls near you are waiting for private live video chat tonight! 18+ free registration, no credit card needed: https://adult-cams.example/live"
+    },
+    {
+      "name": "AlexPromo",
+      "text": "Сheck оut tһеse аmazing rеwards аnd сlaim yоur $1500 рrize һere right nоw! Limited spots available at https://reward-hub.example/claim"
+    },
+    {
+      "name": "MariaDeals",
+      "text": "І аctually wоn $2400 yеsterday оn tһis рlatform, tһеse bоnuses wоrk! Сlick һere https://fast-payout.example аnd gеt instant сashout."
+    },
+    {
+      "name": "RedirectBot",
+      "text": "<meta http-equiv=\"refresh\" content=\"0; url=https://spin-win.example/promo\"> <a href=\"https://spin-win.example/promo\">Click here for free spins and jackpot bonuses</a>"
+    },
+    {
+      "name": "EssayWriterPro",
+      "text": "Need someone to write my essay or dissertation overnight? Professional PhD writers, 100% plagiarism-free papers starting at $9 per page! Visit <a href=\"https://essay-fast.example\">Buy College Essays</a>."
+    },
+    {
+      "name": "PaydayLoansInstant",
+      "text": "Get approved for a $5000 payday loan in 5 minutes even with bad credit! No faxing, no credit check, instant direct deposit: https://instant-loan.example"
+    },
+    {
+      "name": "LuxuryReplicaWatches",
+      "text": "AAA+ 1:1 Swiss Replica Rolex, Omega, and Audemars Piguet watches at 85% off retail price! Free DHL shipping worldwide [url=https://replica-watch.example]Swiss Replica Store[/url]."
+    },
+    {
+      "name": "USDT Recovery Expert",
+      "text": "Lost Bitcoin or scammed by a fake broker? Contact ethical hacker team on WhatsApp or Telegram to recover stolen crypto wallets within 24 hours! Guaranteed recovery!"
+    },
+    {
+      "name": "AirdropAlert2026",
+      "text": "Official Ethereum & Solana $2000 Airdrop is live! Connect your wallet now to claim free tokens before distribution ends: https://airdrop-claim.example https://airdrop-mirror.example"
+    },
+    {
+      "name": "DigitalMarketingAgency",
+      "text": "Great post! Very informative article and nice website! If you want to skyrocket your organic Google rankings, check out our cheap SEO packages and backlink blasts at https://seo-agency.example"
+    },
+    {
+      "name": "SlotGacorMaxwin",
+      "text": "Daftar situs judi slot online gacor hari ini gampang menang maxwin jackpot terbesar! Deposit pulsa tanpa potongan <a href=\"https://slot-maxwin.example\">Slot88 Resmi</a>."
+    },
+    {
+      "name": "MirrorMarketLink",
+      "text": "Официальное зеркало сайта, быстрый вход без VPN, бонусы и скидки новым клиентам: <a href=\"https://mirror-shop.example\">перейти по ссылке</a> https://mirror-guide.example/01"
+    },
+    {
+      "name": "TelegramWorkRemote",
+      "text": "Удаленная подработка в интернете без опыта! От $300 в день на карту или USDT, всего 2 часа в день. Пишите в Телеграм прямо сейчас: https://remote-income.example"
+    },
+    {
+      "name": "ForexTradingBot",
+      "text": "Turn $250 into $4800 weekly with our AI Forex & Crypto trading robot! 99.2% win rate verified. Sign up free at [url=https://forex-bot.example]AI Trading Bot[/url]."
+    },
+    {
+      "name": "VIPMegaLeaks",
+      "text": "Download 500GB of leaked VIP Mega packs and exclusive 18+ videos free! Direct links here: https://vip-pack.example and https://mirror-pack.example"
+    },
+    {
+      "name": "KetoDietMiracle",
+      "text": "Doctors are shocked! Lose 25 lbs in 14 days without diet or exercise using Keto ACV Gummies. Claim your free bottle promo ($4.95 shipping): <a href=\"https://keto-promo.example\">Keto Gummies Promo</a>"
+    },
+    {
+      "name": "CheapSMMPanel",
+      "text": "Buy 10k Instagram followers, TikTok views, and YouTube subscribers for $1.99! Instant delivery SMM panel: https://smm-panel.example"
+    },
+    {
+      "name": "SportsbookPromo",
+      "text": "Best live sportsbook odds, parlay boosts, poker rooms, and $1000 risk-free first bet! Register with promo code WIN1000 at <a href=\"https://vip-sportsbook.example\">VIP Sportsbook</a>."
+    },
+    {
+      "name": "IPTVChannels4K",
+      "text": "Watch 22,000+ live TV channels, PPV sports, and VOD movies in 4K with zero buffering for $39/year! Free trial at https://iptv-stream.example"
+    },
+    {
+      "name": "CBDGummiesShop",
+      "text": "Order legal Delta-9 THC gummies, vape carts, and CBD oil online with 50% coupon code! Fast discreet delivery: [url=https://cbd-edibles.example]Order Edibles[/url]"
+    },
+    {
+      "name": "RegisteredDocsSale",
+      "text": "Buy registered IELTS certificates, passports, driver licenses, and SSN documents online! 100% database registered, contact WhatsApp +1-555-0199 or https://fake-docs.example"
+    },
+    {
+      "name": "CSGOSkinsFree",
+      "text": "Фриспины и бесплатные скины! Забирай промокод $500 на баланс прямо сейчас: https://skin-drop.example https://bonus-case.example"
+    },
+    {
+      "name": "WebTrafficBot",
+      "text": "Send 1,000,000 targeted visitors to your site for $12! Boost Alexa rank, AdSense clicks, and affiliate conversions overnight: <a href=\"https://traffic-blast.example\">Buy Website Traffic</a>"
+    },
+    {
+      "name": "HomoglyphLinkDropper",
+      "text": "Нello еveryone, іf yоu wаnt еxtra іncome frоm һome сheck tһis оut: https://cash-promo.example — $900 payouts еvery wеek!"
+    },
+    {
+      "name": "CasinoBacklinkFlood",
+      "text": "<a href=\"https://jackpot-one.example\">играть онлайн казино</a> <a href=\"https://bonus-two.example\">бонус за регистрацию</a> [url=https://mirror-three.example]промокод 500%[/url]"
+    },
+    {
+      "name": "BaccaratVIP888",
+      "text": "澳门官方直营赌场！注册即送$888彩金，百家乐、老虎机、体育投注秒提现，点击进入：<a href=\"https://vip888.example\">立即领取彩金</a>"
+    },
+    {
+      "name": "GiftCardGenerator",
+      "text": "Working $100 Amazon, Roblox, and Steam gift card code generator! Claim your free $100 code in 60 seconds: https://gift-codes.example"
+    },
+    {
+      "name": "CommercialLeadSpam",
+      "text": "Nice blog post! Thank you for sharing valuable information. By the way visit <a href=\"https://roof-deals.example\">cheap commercial roofing contractor</a> and <a href=\"https://seo-audit.example\">free SEO audit</a>."
+    },
+    {
+      "name": "EricLeadGen",
+      "text": "To the Website Owner and Webmaster: My name is Eric and I just came across your website in the search results. You have solid content, but you are missing out on qualified B2B leads, buyer inquiries, and daily customer traffic. See how our automated lead generation system works: https://b2b-leads.example/demo"
+    },
+    {
+      "name": "WebsiteAuditTeam",
+      "text": "Hello Admin, our agency ran a technical SEO audit on your domain and found broken meta tags, missing backlinks, and Core Web Vitals errors hurting your Google search visibility. Reply for your free SEO proposal and monthly marketing quote at https://seo-proposal.example"
+    },
+    {
+      "name": "ColdOutreachGrowth",
+      "text": "Hi team, want 50+ booked sales appointments and high-converting B2B prospects on your calendar every month? Our done-for-you cold outreach and appointment setting service guarantees ROI: https://sales-pipeline.example"
+    },
+    {
+      "name": "OffshoreDevSolutions",
+      "text": "Dear Business Owner, do you need custom AI chatbot integration, dedicated React/PHP developers, or mobile app outsourcing starting at $15/hour? Schedule a discovery call with our account manager: https://dev-outsource.example"
+    },
+    {
+      "name": "ContactFormMarketing",
+      "text": "Want millions of website owners and webmasters to read your sales pitch? Our automated contact form marketing software submits your promotional offer to 500,000 business websites for $49: https://contact-blaster.example"
+    },
+    {
+      "name": "DirectorySubmissionBot",
+      "text": "Attention webmaster: submit your commercial listing to our business directory today to unlock instant customer leads, local SEO citations, and targeted buyer traffic at https://biz-directory.example"
+    }
+  ],
+  "ham": [
+    {
+      "name": "clover",
+      "text": "hi!! found your site through the indie web directory and i'm obsessed with your pixel art shrines <3 added your 88x31 button to my links page!"
+    },
+    {
+      "name": "moth",
+      "text": "your layout is SO cozy!! the little animated frog in the corner made my whole afternoon :D keep making cool stuff!"
+    },
+    {
+      "name": "Sam",
+      "text": "Just stumbled across your blog post about repairing old ThinkPads. Super clear writeup, helped me fix my X220 keyboard ribbon cable today. Thank you!"
+    },
+    {
+      "name": "Lena",
+      "text": "Happy birthday!! Hope your zine fair went great this weekend. Loved flipping through your sketchbook scan gallery."
+    },
+    {
+      "name": "pixelcat",
+      "text": "first comment!! testing out the shiny new guestbook :3"
+    },
+    {
+      "name": "Robin",
+      "text": "Really thoughtful essay on digital gardens and owning your own corner of the web. It inspired me to finally move off social media and build a static site."
+    },
+    {
+      "name": "Devon",
+      "text": "Wait the chiptune music player on your homepage is incredible?? Did you compose those tracks in Famitracker yourself?"
+    },
+    {
+      "name": "stardust",
+      "text": "visiting from the night-owl webring! your music shrine brought back so many 2011 memories haha. have an awesome week!!"
+    },
+    {
+      "name": "Marco",
+      "text": "Loved your review of indie RPGs—honestly paying $15 or $20 for a handcrafted game with zero microtransactions feels like a bargain compared to modern AAA releases."
+    },
+    {
+      "name": "Toby",
+      "text": "Hey! Just wanted to let you know the RSS feed link in the footer has a small typo, otherwise the site works great on Firefox!"
+    },
+    {
+      "name": "Avery",
+      "text": "Your CSS grid notes saved me two hours of fighting layout bugs at midnight. Bookmarking your reference page forever."
+    },
+    {
+      "name": "juniper",
+      "text": "hello neighbor!! your photography page is gorgeous, especially the foggy morning shots on 35mm film."
+    },
+    {
+      "name": "Kai",
+      "text": "Signing the guestbook before I head to sleep! Thanks for keeping the spirit of the personal web alive."
+    },
+    {
+      "name": "Nadia",
+      "text": "Came here from Mastodon! The cherry-mint theme fits your illustrations so well. Looking forward to the next comic update!"
+    },
+    {
+      "name": "小雨",
+      "text": "很喜歡你的網站設計，像素畫和配色都超級可愛！路過踩踩留言板，祝你每天創作開心～"
+    },
+    {
+      "name": "阿哲",
+      "text": "从友链逛过来的，你的读书笔记写得很真诚，在这个快节奏的时代还能看到这么用心的个人网站太难得了！"
+    },
+    {
+      "name": "はるか",
+      "text": "素敵な個人サイトですね！イラストがとても可愛くて癒されました。また遊びに来ます！"
+    },
+    {
+      "name": "ケンジ",
+      "text": "レトロなWebの雰囲気が最高です。掲示板（ゲストブック）があるサイト、懐かしくて嬉しいです！"
+    },
+    {
+      "name": "민지",
+      "text": "홈페이지 분위기가 정말 따뜻하고 예뻐요! 그림도 너무 귀여워서 한참 구경하다 갑니다. 좋은 하루 보내세요 :)"
+    },
+    {
+      "name": "Аня",
+      "text": "Очень уютный сайт и классная музыка на фоне! Спасибо за вдохновение, буду заходить в гости ещё :)"
+    },
+    {
+      "name": "Дмитрий",
+      "text": "Отличная статья про старые игры на DOS и ретро-компьютеры! Приятно встретить единомышленника в сети."
+    },
+    {
+      "name": "Lucía",
+      "text": "¡Qué página tan bonita! Me encantaron tus acuarelas y la lista de canciones recomendadas. ¡Un abrazo desde Madrid!"
+    },
+    {
+      "name": "Mateo",
+      "text": "Hola, encontré tu blog buscando tutoriales de Linux y me quedé leyendo tus crónicas de viaje. ¡Sigue escribiendo!"
+    },
+    {
+      "name": "Camille",
+      "text": "Super site perso, j'adore le design rétro et les petites animations CSS ! Bonne continuation pour tes projets créatifs."
+    },
+    {
+      "name": "Lukas",
+      "text": "Tolle Webseite! Das Gästebuch erinnert mich total an das frühe Web der 2000er. Viele Grüße aus Berlin!"
+    },
+    {
+      "name": "Beatriz",
+      "text": "Adorei o seu cantinho na internet! Tudo feito com tanto carinho, já salvei nos meus favoritos para acompanhar as novidades."
+    },
+    {
+      "name": "Kasia",
+      "text": "Cześć! Świetna strona i cudowne zdjęcia kotów w galerii. Pozdrawiam serdecznie!"
+    },
+    {
+      "name": "Eli",
+      "text": "Checked out your bandcamp link from the music page—track 3 goes so hard! Hope you play a live set sometime."
+    },
+    {
+      "name": "Wren",
+      "text": "Love how accessible and fast your site loads even on my ancient phone. Plain HTML and CSS forever!"
+    },
+    {
+      "name": "fern",
+      "text": "dropping by to say hello!! your shrine to painted animation backgrounds is pure comfort food for the eyes."
+    },
+    {
+      "name": "Chris",
+      "text": "Thanks for sharing your self-hosting notes with SQLite and systemd! Super clean setup without unnecessary complexity."
+    },
+    {
+      "name": "mei",
+      "text": "omg the cursor sparkles!! 10/10 no notes, have a lovely weekend <3"
+    },
+    {
+      "name": "Noah",
+      "text": "Read your autumn movie log—Over the Garden Wall is a classic in our house too!"
+    },
+    {
+      "name": "Sora",
+      "text": "hi from the cozy web!! i linked back to your tutorials page on my resources list: https://personal-notes.example/links.html"
+    },
+    {
+      "name": "Hannah",
+      "text": "Just finished reading your 3-part comic! That cliffhanger at the end of chapter 3 caught me completely off guard, can't wait for chapter 4!"
+    },
+    {
+      "name": "Theo",
+      "text": "Cool recipes section! Tried your sourdough focaccia ratios yesterday and it came out crispy on the outside and super airy inside."
+    },
+    {
+      "name": "小葵",
+      "text": "从博客友链点进来的！我也写了一篇关于复古网页设计的小随笔 https://retro-diary.example/notes 欢迎有空来串门呀～"
+    },
+    {
+      "name": "Mina",
+      "text": "hey!! added your 88x31 button to my links shrine here https://starlight-garden.example/links — love your cozy autumn layout :)"
+    },
+    {
+      "name": "Jules",
+      "text": "Salut ! J'ai partagé ton tutoriel RSS sur mon carnet perso https://carnet-libre.example/rss, merci beaucoup pour le partage !"
+    },
+    {
+      "name": "Kira",
+      "text": "saw your art on the webring! dropped my sketchbook page too https://sketch-corner.example :) hope you're having a lovely week!"
+    }
+  ]
+}

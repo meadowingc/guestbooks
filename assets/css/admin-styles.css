@@ -510,6 +510,26 @@ input[type="submit"]:hover {
   background: #dc2626;
 }
 
+.btn-warning {
+  background: var(--warning-color);
+  color: white;
+}
+
+.btn-warning:hover {
+  background: #d97706;
+}
+
+.btn-outline-danger {
+  background: white;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+}
+
+.btn-outline-danger:hover {
+  background: var(--error-light);
+  border-color: var(--error-color);
+}
+
 .btn-success {
   background: var(--success-color);
   color: white;
@@ -779,6 +799,11 @@ tbody tr:hover {
 .guestbook-actions li {
   display: inline-flex;
   align-items: center;
+}
+
+.message-row p {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* ===== Admin Guestbook List (Wide Row Cards) ===== */

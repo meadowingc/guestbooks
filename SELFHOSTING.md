@@ -195,6 +195,27 @@ retention remain unchanged; protect database files and backups accordingly.
 2. Visit `/admin/signup` and create your account.
 3. Edit `config.yaml`, set `admin.allow_signups: false`, restart the server.
 
+### Seeding the Bayesian spam filter
+
+Guestbooks includes a SQLite-backed Bayesian spam filter combining an embedded
+PII-free global baseline (`admin_user_id = 0`, seeded automatically on server
+startup) with isolated per-account models (`admin_user_id = owner.id`) so one
+account's moderation choices never affect another user's guestbooks. Only
+message/name text and anonymous structural link indicators are tokenized—visitor
+email addresses and website domains are never stored in spam tokens.
+
+You can also run `guestbooks spam-seed` manually—for example, before starting
+an upgraded instance or to promote high-confidence spam/ham patterns from a
+database snapshot into the global baseline (excluding owner `"test"` posts):
+
+```bash
+# Preview counts and accuracy without writing to the target database:
+./guestbooks spam-seed --database guestbook.db --source-db snapshot.db --dry-run
+
+# Apply idempotently (safe to re-run; existing seed votes are skipped):
+./guestbooks spam-seed --database guestbook.db --source-db snapshot.db
+```
+
 ## Reverse proxy
 
 The app ignores forwarded IP headers by default. Configure only the actual

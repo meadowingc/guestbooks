@@ -82,6 +82,30 @@ def purge(username, database):
             print("Data not deleted")
             return False
 
+        existing_tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('spam_training_votes', 'spam_tokens', 'spam_model_stats')"
+            )
+        }
+        if "spam_training_votes" in existing_tables:
+            connection.execute(
+                """DELETE FROM spam_training_votes
+                   WHERE admin_user_id = ?
+                      OR message_id IN (SELECT id FROM messages WHERE guestbook_id IN (SELECT id FROM purge_books))""",
+                (owner_id,),
+            )
+        if "spam_tokens" in existing_tables:
+            connection.execute(
+                "DELETE FROM spam_tokens WHERE admin_user_id = ?",
+                (owner_id,),
+            )
+        if "spam_model_stats" in existing_tables:
+            connection.execute(
+                "DELETE FROM spam_model_stats WHERE admin_user_id = ?",
+                (owner_id,),
+            )
+
         directly_deleted_messages = connection.execute(
             "DELETE FROM messages WHERE guestbook_id IN (SELECT id FROM purge_books)"
         ).rowcount

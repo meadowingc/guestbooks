@@ -62,8 +62,11 @@ func initDatabase() error {
 		return fmt.Errorf("connect database: %w", err)
 	}
 
-	if err := db.AutoMigrate(&Guestbook{}, &Message{}, &AdminUser{}); err != nil {
+	if err := autoMigrateModels(db); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
+	}
+	if err := ensureEmbeddedSpamBaseline(db); err != nil {
+		return fmt.Errorf("seed spam baseline: %w", err)
 	}
 	return nil
 }
@@ -157,11 +160,14 @@ func initRouter() *chi.Mux {
 
 			r.Post("/messages/bulk-delete", AdminBulkDeleteMessages)
 			r.Post("/messages/bulk-approve", AdminBulkApproveMessages)
+			r.Post("/messages/bulk-spam", AdminBulkSpamMessages)
 
 			r.Route("/message/{messageID}", func(r chi.Router) {
 				r.Use(validRouteIDs)
 				r.Get("/edit", AdminEditMessage)
 				r.Post("/edit", AdminEditMessage)
+				r.Post("/approve", AdminApproveMessage)
+				r.Post("/spam", AdminMarkMessageSpam)
 				r.Post("/delete", AdminDeleteMessage)
 				r.Post("/reply", AdminReplyToMessage)
 			})

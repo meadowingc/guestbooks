@@ -53,7 +53,7 @@ func setupTestEnvironment() error {
 	if err != nil {
 		return fmt.Errorf("test database: %w", err)
 	}
-	if err := db.AutoMigrate(&Guestbook{}, &Message{}, &AdminUser{}); err != nil {
+	if err := autoMigrateModels(db); err != nil {
 		return err
 	}
 	messageCache, err = NewMessageCache(1000, 5*time.Minute)

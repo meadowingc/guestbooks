@@ -20,20 +20,48 @@
                         {{else}}
                         <span class="badge badge-success">Messages are auto-approved</span>
                         {{end}}
+                        {{if .Data.SpamFilterEnabled}}
+                        <span class="badge badge-primary">Spam filter on</span>
+                        {{else}}
+                        <span class="badge badge-gray">Spam filter off</span>
+                        {{end}}
                     </p>
                 </div>
             </div>
         </div>
         <div class="card-body">
             {{if .Data.RequiresApproval}}{{template "notification-status" .NotificationStatus}}{{end}}
+            {{if and (not .Data.RequiresApproval) .Data.SpamFilterEnabled}}
+                {{if eq .NotificationStatus.State "unavailable"}}
+                <div class="callout callout-info mb-3" data-spam-alert-hint="unavailable">
+                    <p class="text-small" style="margin: 0;">
+                        🔕 Held suspected-spam messages stay pending here until reviewed (email delivery is disabled on this instance).
+                    </p>
+                </div>
+                {{else if or (not .CurrentUser.EmailNotifySpam) (ne .NotificationStatus.State "enabled")}}
+                <div class="callout callout-info mb-3" data-spam-alert-hint="opt-in">
+                    <p class="text-small" style="margin: 0;">
+                        🔕 Held suspected-spam messages don't send email alerts by default. You can opt in under <a href="/admin/settings#email-notifications">Email &amp; Notifications</a>.
+                    </p>
+                </div>
+                {{end}}
+            {{end}}
+            {{if gt .Data.SuspectedSpamCount 0}}
+            <div class="callout callout-warning mb-3" role="status">
+                <p class="text-small" style="margin: 0;">
+                    🛡️ <strong>{{.Data.SuspectedSpamCount}} message{{if ne .Data.SuspectedSpamCount 1}}s{{end}} held as suspected spam.</strong>
+                    Click <strong>Not Spam &middot; Approve</strong> to publish a legitimate message, or <strong>Spam</strong> to delete it and train the filter.
+                </p>
+            </div>
+            {{end}}
             {{if .Data.Messages}}
             <div class="callout callout-info mb-3">
                 <p class="text-small" style="margin: 0;">
-                    💡 <strong>Tip:</strong> Select messages and replies to approve or delete them in bulk, or click "Edit" to change their content. Deleting a parent also deletes its replies. Approving a reply does not approve its parent: replies stay private until the parent is approved.
+                    💡 <strong>Tip:</strong> Select messages to approve, mark as spam, or delete in bulk. Use <strong>Spam</strong> to remove spam and train the filter, or <strong>Delete</strong> to remove test/other posts without training. Deleting a parent also deletes its replies. Approving a reply does not approve its parent: replies stay private until the parent is approved.
                 </p>
             </div>
             
-            <div class="flex-between mb-3" style="align-items: center;">
+            <div class="flex-between mb-3" style="align-items: center; flex-wrap: wrap; gap: 0.75rem;">
                 <div>
                     <label style="cursor: pointer; user-select: none;">
                         <input type="checkbox" id="select-all-messages" style="margin-right: 0.5rem;">
@@ -41,9 +69,12 @@
                     </label>
                 </div>
                 <div id="bulk-actions" style="display: none;">
-                    <span id="selected-count" class="text-small" style="margin-right: 1rem; color: var(--gray-700);"></span>
+                    <span id="selected-count" class="text-small" style="margin-right: 0.75rem; color: var(--gray-700);"></span>
                     <button type="button" id="bulk-approve-btn" class="btn btn-primary btn-sm">
                         Approve Selected
+                    </button>
+                    <button type="button" id="bulk-spam-btn" class="btn btn-warning btn-sm">
+                        Mark Spam
                     </button>
                     <button type="button" id="bulk-delete-btn" class="btn btn-danger btn-sm">
                         Delete Selected
@@ -53,7 +84,7 @@
             
             <div style="display: flex; flex-direction: column; gap: 1rem;" id="messages-container">
                 {{range .Data.Messages}}
-                <div class="message-card message-row" data-message-id="{{.ID}}" style="padding: 1rem; background: var(--gray-50); border-radius: var(--border-radius); border-left: 3px solid {{if .Approved}}var(--success-color){{else}}var(--warning-color){{end}};">
+                <div class="message-card message-row {{if .IsSuspectedSpam}}message-suspected-spam{{end}}" data-message-id="{{.ID}}" style="padding: 1rem; background: var(--gray-50); border-radius: var(--border-radius); border-left: 3px solid {{if .IsSuspectedSpam}}var(--error-color){{else if .Approved}}var(--success-color){{else}}var(--warning-color){{end}};">
                     <div class="flex-between mb-2 message-card-header">
                         <div style="display: flex; align-items: center; gap: 0.75rem;">
                             <input type="checkbox" class="message-checkbox" data-message-id="{{.ID}}" aria-label="Select message from {{.Name}}" style="cursor: pointer;">
@@ -68,11 +99,30 @@
                                 {{else}}
                                 <span class="badge badge-warning">Pending</span>
                                 {{end}}
+                                {{if .IsSuspectedSpam}}
+                                <span class="badge badge-error">Suspected Spam</span>
+                                {{end}}
                             </div>
                         </div>
                         <div class="action-group">
+                            {{if not .Approved}}
+                            <form action="/admin/guestbook/{{$.Data.ID}}/message/{{.ID}}/approve" method="post" style="display: inline; margin: 0;">
+                                {{$.CSRFField}}
+                                <button type="submit" class="btn btn-success btn-sm">
+                                    {{if .IsSuspectedSpam}}Not Spam &middot; Approve{{else}}Approve{{end}}
+                                </button>
+                            </form>
+                            {{end}}
                             <button type="button" class="btn btn-outline btn-sm reply-btn" data-message-id="{{.ID}}" data-message-name="{{.Name}}">Reply</button>
                             <a href="/admin/guestbook/{{$.Data.ID}}/message/{{.ID}}/edit" class="btn btn-outline btn-sm">Edit</a>
+                            <form action="/admin/guestbook/{{$.Data.ID}}/message/{{.ID}}/spam" method="post" style="display: inline; margin: 0;">
+                                {{$.CSRFField}}
+                                <button type="submit" class="btn btn-outline-danger btn-sm"
+                                    data-confirm-kind="spam"
+                                    onclick="return confirm('Mark this message as spam and delete it (including any replies)?');">
+                                    Spam
+                                </button>
+                            </form>
                             <form action="/admin/guestbook/{{$.Data.ID}}/message/{{.ID}}/delete" method="post" style="display: inline; margin: 0;">
                                 {{$.CSRFField}}
                                 <button type="submit" class="btn btn-danger btn-sm" 

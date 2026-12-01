@@ -24,6 +24,16 @@ In your guestbook's **Edit settings** page:
   only in your authenticated dashboard with a link to your email app.
   Collection is off by default; visitors never have to supply an address.
   Customize the label/help in your own language. Website stays optional.
+- **Automatic Bayesian Spam Filter** is enabled by default on each guestbook
+  (and can be turned off per guestbook under **Anti-Bot & Spam Protection**).
+  Every account starts protected by an embedded baseline dictionary, and
+  clicking **Not Spam · Approve** or **Spam** trains your own isolated
+  per-account model (evaluating message & name content plus structural link
+  signals, never visitor emails or website domains). Suspected spam is never
+  silently discarded: even on auto-approved guestbooks, flagged submissions are
+  held as **Pending** with a **Suspected Spam** badge. Normal **Delete** does
+  not train the spam filter. Hosted pages, iframe embeds, JavaScript embeds,
+  and plain-HTML forms are protected without changing your embed code.
 
 Hosted pages and iframe embeds update automatically. For custom JavaScript
 embeds, copy the optional email field from **Get embed code** into your site's
@@ -92,8 +102,11 @@ visitors on the page.
 
 In **Settings → Email & Notifications**, add and verify your account email,
 then enable notifications. Moderated guestbooks show whether this setup is
-complete. You can resend verification once per minute. Visitor email
-addresses are not included in notification emails or public APIs.
+complete. Messages held as suspected spam do not trigger notification emails
+unless you also enable **Also send email notifications for messages held as
+suspected spam**. You can resend verification once per minute. Visitor email
+addresses are not included in notification emails, spam training data, or
+public APIs.
 
 To delete your account, go to **Settings → Delete Account** and confirm with
 your password. This permanently removes the account, all of its guestbooks,
