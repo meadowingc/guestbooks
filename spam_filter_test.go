@@ -1046,4 +1046,79 @@ func TestPreProdHardeningEvasionsReplayAndModerationPolish(t *testing.T) {
 	if !strings.Contains(showBefore.Body.String(), `data-spam-alert-hint=`) {
 		t.Fatal("expected subtle spam-alert reminder on auto-approved guestbook when spam emails are off")
 	}
+	if !strings.Contains(showBefore.Body.String(), `data-dismissible-callout="spam-alert-hint"`) ||
+		!strings.Contains(showBefore.Body.String(), `data-dismissible-callout="review-messages-tip"`) {
+		t.Fatal("expected dismissible callout hooks on review messages info callouts")
+	}
+}
+
+func TestEmbeddedBaselineV4CatchesCJKAdultPharmaSpamAndUpgradesIdempotently(t *testing.T) {
+	resetGlobalSpamTables(t)
+
+	ds, err := loadEmbeddedSpamSeedDataset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds.Version < 4 {
+		t.Fatalf("expected embedded spam seed dataset version >= 4, got %d", ds.Version)
+	}
+
+	// Simulate an instance previously seeded with the first 38 spam + 40 ham baseline entries (v3),
+	// then verify ensureEmbeddedSpamBaseline tops up only the newly added spam samples idempotently.
+	v3Subset := spamSeedDataset{
+		Version: 3,
+		Spam:    ds.Spam[:38],
+		Ham:     ds.Ham,
+	}
+	if _, _, err := applyPreparedSeedVotes(db, buildBaselineSeedVotes(v3Subset)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ensureEmbeddedSpamBaseline(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureEmbeddedSpamBaseline(db); err != nil {
+		t.Fatal(err)
+	}
+
+	var stat SpamModelStat
+	if err := db.Where("admin_user_id = ?", spamBaselineOwnerID).First(&stat).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stat.SpamDocs != int64(len(ds.Spam)) || stat.HamDocs != int64(len(ds.Ham)) {
+		t.Fatalf("unexpected upgraded baseline counts: spam=%d (want %d), ham=%d (want %d)",
+			stat.SpamDocs, len(ds.Spam), stat.HamDocs, len(ds.Ham))
+	}
+
+	// CJK adult/pill <a href> spam pattern observed in live traffic should now cross 0.85.
+	score, isSpam, err := classifySubmissionSpam(db, 9999,
+		"安定药片出售",
+		"色情内容 在专为成熟观众设计的平台上广泛可用。选择 可靠的成人网站 以确保安全。\n\nCheck out my website <a href=\"https://darksitelink.example\">安定药片出售</a>",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isSpam || score < spamSuspectedThreshold {
+		t.Fatalf("expected CJK adult/pill HTML link spam to be caught (>= %.2f), got isSpam=%v score=%.4f",
+			spamSuspectedThreshold, isSpam, score)
+	}
+
+	// Legitimate multilingual indie-web messages from live traffic must remain clean ham.
+	hamCases := []struct {
+		name string
+		text string
+	}{
+		{name: "Pokan", text: "像素小熊的表情超可愛 :3"},
+		{name: "Illia", text: "Such a cute website!!!! I got inspired by it hehe"},
+		{name: "Anônimo", text: "Encontrei esse site por acaso scrollando a lista de sites da neocities. Achei os seus textos incríveis!"},
+	}
+	for _, tc := range hamCases {
+		hamScore, flagged, err := classifySubmissionSpam(db, 9999, tc.name, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if flagged {
+			t.Fatalf("false positive on legitimate message %q (%q): score=%.4f", tc.name, tc.text, hamScore)
+		}
+	}
 }

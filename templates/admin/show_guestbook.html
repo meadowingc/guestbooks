@@ -33,16 +33,18 @@
             {{if .Data.RequiresApproval}}{{template "notification-status" .NotificationStatus}}{{end}}
             {{if and (not .Data.RequiresApproval) .Data.SpamFilterEnabled}}
                 {{if eq .NotificationStatus.State "unavailable"}}
-                <div class="callout callout-info mb-3" data-spam-alert-hint="unavailable">
+                <div class="callout callout-info callout-dismissible mb-3" data-spam-alert-hint="unavailable" data-dismissible-callout="spam-alert-hint">
                     <p class="text-small" style="margin: 0;">
                         🔕 Held suspected-spam messages stay pending here until reviewed (email delivery is disabled on this instance).
                     </p>
+                    <button type="button" class="callout-dismiss" aria-label="Dismiss spam alert notice" title="Dismiss">&times;</button>
                 </div>
                 {{else if or (not .CurrentUser.EmailNotifySpam) (ne .NotificationStatus.State "enabled")}}
-                <div class="callout callout-info mb-3" data-spam-alert-hint="opt-in">
+                <div class="callout callout-info callout-dismissible mb-3" data-spam-alert-hint="opt-in" data-dismissible-callout="spam-alert-hint">
                     <p class="text-small" style="margin: 0;">
                         🔕 Held suspected-spam messages don't send email alerts by default. You can opt in under <a href="/admin/settings#email-notifications">Email &amp; Notifications</a>.
                     </p>
+                    <button type="button" class="callout-dismiss" aria-label="Dismiss spam alert notice" title="Dismiss">&times;</button>
                 </div>
                 {{end}}
             {{end}}
@@ -55,11 +57,26 @@
             </div>
             {{end}}
             {{if .Data.Messages}}
-            <div class="callout callout-info mb-3">
+            <div class="callout callout-info callout-dismissible mb-3" data-dismissible-callout="review-messages-tip">
                 <p class="text-small" style="margin: 0;">
                     💡 <strong>Tip:</strong> Select messages to approve, mark as spam, or delete in bulk. Use <strong>Spam</strong> to remove spam and train the filter, or <strong>Delete</strong> to remove test/other posts without training. Deleting a parent also deletes its replies. Approving a reply does not approve its parent: replies stay private until the parent is approved.
                 </p>
+                <button type="button" class="callout-dismiss" aria-label="Dismiss moderation tip" title="Dismiss">&times;</button>
             </div>
+            {{end}}
+            <script>
+            (function() {
+                try {
+                    document.querySelectorAll('[data-dismissible-callout]').forEach(function(el) {
+                        if (localStorage.getItem('guestbooks.dismissedCallout.' + el.getAttribute('data-dismissible-callout')) === '1') {
+                            el.hidden = true;
+                            el.style.display = 'none';
+                        }
+                    });
+                } catch (e) {}
+            })();
+            </script>
+            {{if .Data.Messages}}
             
             <div class="flex-between mb-3" style="align-items: center; flex-wrap: wrap; gap: 0.75rem;">
                 <div>

@@ -1,5 +1,27 @@
 // Admin UI Enhancements
 document.addEventListener('DOMContentLoaded', function() {
+    const dismissPrefix = 'guestbooks.dismissedCallout.';
+    document.querySelectorAll('[data-dismissible-callout]').forEach(callout => {
+        const key = callout.getAttribute('data-dismissible-callout');
+        if (!key) return;
+        try {
+            if (window.localStorage.getItem(dismissPrefix + key) === '1') {
+                callout.hidden = true;
+                callout.style.display = 'none';
+            }
+        } catch (e) {}
+        const btn = callout.querySelector('.callout-dismiss');
+        if (btn) {
+            btn.addEventListener('click', () => {
+                callout.hidden = true;
+                callout.style.display = 'none';
+                try {
+                    window.localStorage.setItem(dismissPrefix + key, '1');
+                } catch (e) {}
+            });
+        }
+    });
+
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
     async function confirmMutation(response, expectedText) {
         if (response.status === 401 || response.redirected) {

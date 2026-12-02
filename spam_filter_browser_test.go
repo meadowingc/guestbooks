@@ -255,12 +255,46 @@ func TestSpamFilterMobileViewportAndOptInHint(t *testing.T) {
 	}
 
 	if outPath := os.Getenv("SPAM_MOBILE_SCREENSHOT_OUT"); outPath != "" {
+		time.Sleep(350 * time.Millisecond)
 		img, err := page.Screenshot(true, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
 		if err != nil {
 			t.Fatalf("screenshot: %v", err)
 		}
 		if err := os.WriteFile(outPath, img, 0o644); err != nil {
 			t.Fatalf("write screenshot: %v", err)
+		}
+	}
+
+	// Dismiss both blue info callouts via their × buttons and verify persistence across reload in localStorage.
+	page.MustElement(`[data-dismissible-callout="spam-alert-hint"] .callout-dismiss`).MustClick()
+	page.MustElement(`[data-dismissible-callout="review-messages-tip"] .callout-dismiss`).MustClick()
+	hiddenImmediate := page.MustEval(`() => ({
+		alertHidden: document.querySelector('[data-dismissible-callout="spam-alert-hint"]')?.offsetParent === null,
+		tipHidden: document.querySelector('[data-dismissible-callout="review-messages-tip"]')?.offsetParent === null,
+		warningVisible: document.querySelector('.callout-warning')?.offsetParent !== null
+	})`)
+	if !hiddenImmediate.Get("alertHidden").Bool() || !hiddenImmediate.Get("tipHidden").Bool() || !hiddenImmediate.Get("warningVisible").Bool() {
+		t.Fatalf("unexpected callout visibility right after dismiss: %s", hiddenImmediate.String())
+	}
+
+	page.MustNavigate(adminGuestbookURL).MustWaitLoad()
+	hiddenAfterReload := page.MustEval(`() => ({
+		alertHidden: document.querySelector('[data-dismissible-callout="spam-alert-hint"]')?.offsetParent === null,
+		tipHidden: document.querySelector('[data-dismissible-callout="review-messages-tip"]')?.offsetParent === null,
+		warningVisible: document.querySelector('.callout-warning')?.offsetParent !== null
+	})`)
+	if !hiddenAfterReload.Get("alertHidden").Bool() || !hiddenAfterReload.Get("tipHidden").Bool() || !hiddenAfterReload.Get("warningVisible").Bool() {
+		t.Fatalf("dismissed callouts did not stay hidden across reload: %s", hiddenAfterReload.String())
+	}
+	if outPath := os.Getenv("SPAM_MOBILE_DISMISSED_SCREENSHOT_OUT"); outPath != "" {
+		page.MustEval(`() => { const b = document.getElementById('cookie-banner'); if (b) b.style.display = 'none'; }`)
+		time.Sleep(350 * time.Millisecond)
+		img, err := page.Screenshot(true, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
+		if err != nil {
+			t.Fatalf("dismissed screenshot: %v", err)
+		}
+		if err := os.WriteFile(outPath, img, 0o644); err != nil {
+			t.Fatalf("write dismissed screenshot: %v", err)
 		}
 	}
 }

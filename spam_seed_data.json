@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
   "spam": [
     {
@@ -153,6 +153,18 @@
     {
       "name": "DirectorySubmissionBot",
       "text": "Attention webmaster: submit your commercial listing to our business directory today to unlock instant customer leads, local SEO citations, and targeted buyer traffic at https://biz-directory.example"
+    },
+    {
+      "name": "成人视频导航",
+      "text": "高清色情内容与成人娱乐中心现已开放，精选可靠的成人网站与私密直播平台。 Check out my website <a href=\"https://adult-hub.example\">色情中心</a>"
+    },
+    {
+      "name": "药片在线出售",
+      "text": "免处方安定药片出售，正品成人保健商城支持隐私配送与在线订购。 Feel free to visit my site <a href=\"https://meds-cn.example\">安定药片出售</a>"
+    },
+    {
+      "name": "AdultPlatformsEU",
+      "text": "Ontdek betrouwbare adult platforms om gratis porno en erotische livestreams veilig online te bekijken: <a href=\"https://adult-eu.example\">Visit Adult Hub</a>"
     }
   ],
   "ham": [
