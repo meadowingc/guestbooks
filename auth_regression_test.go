@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -276,5 +279,83 @@ func TestAccountResetTokenOneWinner(t *testing.T) {
 	first, second := <-results, <-results
 	if !((first == 303 && second == 400) || (first == 400 && second == 303)) {
 		t.Fatalf("reset outcomes = %d/%d; want exactly one success and one consumed-token error", first, second)
+	}
+}
+
+func TestForgotPasswordCaseInsensitiveEmailIncludesUsernameAndShowsOnResetForm(t *testing.T) {
+	acsTestConfig(t)
+	queue := isolateApplicationMail(t)
+	previousURL := appConfig.PublicURL
+	appConfig.PublicURL = "https://guestbooks.example.test"
+	t.Cleanup(func() { appConfig.PublicURL = previousURL })
+
+	var mu sync.Mutex
+	var sentBodies []string
+	mailTestHTTPClient(t, func(request *http.Request) (*http.Response, error) {
+		var payload struct {
+			Content struct{ PlainText string }
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		sentBodies = append(sentBodies, payload.Content.PlainText)
+		mu.Unlock()
+		return &http.Response{StatusCode: 202, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+
+	sharedEmail := fmt.Sprintf("recover_%d@example.test", time.Now().UnixNano())
+	user1, _ := passwordFixture(t)
+	user2, _ := passwordFixture(t)
+	unverified, _ := passwordFixture(t)
+
+	if err := db.Model(&user1).Updates(map[string]any{"email": sharedEmail, "email_verified": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&user2).Updates(map[string]any{"email": strings.ToUpper(sharedEmail), "email_verified": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&unverified).Updates(map[string]any{"email": sharedEmail, "email_verified": false}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	router := initRouter()
+	getResp := featureRequest(router, "GET", "/forgot-password", nil, nil, false)
+	requireStatus(t, getResp, http.StatusOK)
+	if !strings.Contains(getResp.Body.String(), "Username or Verified Email") {
+		t.Fatal("expected /forgot-password form to advertise verified email recovery")
+	}
+
+	mixedCaseInput := "  " + strings.ToUpper(sharedEmail[:6]) + sharedEmail[6:] + "  "
+	postResp := featureRequest(router, "POST", "/forgot-password", url.Values{"username": {mixedCaseInput}}, nil, false)
+	requireStatus(t, postResp, http.StatusOK)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := queue.shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	bodies := append([]string(nil), sentBodies...)
+	mu.Unlock()
+	if len(bodies) != 2 {
+		t.Fatalf("expected 2 recovery emails for the 2 verified accounts (excluding unverified), got %d", len(bodies))
+	}
+	combined := strings.Join(bodies, "\n---\n")
+	if !strings.Contains(combined, "Account username: "+user1.Username) ||
+		!strings.Contains(combined, "Account username: "+user2.Username) ||
+		strings.Contains(combined, unverified.Username) {
+		t.Fatalf("unexpected usernames in recovery emails:\n%s", combined)
+	}
+
+	var refreshed AdminUser
+	if err := db.First(&refreshed, user1.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	resetFormResp := featureRequest(router, "GET", "/reset-password?token="+url.QueryEscape(refreshed.PasswordResetToken), nil, nil, false)
+	requireStatus(t, resetFormResp, http.StatusOK)
+	if !strings.Contains(resetFormResp.Body.String(), "<strong>"+user1.Username+"</strong>") {
+		t.Fatal("expected /reset-password page to display the account username")
 	}
 }

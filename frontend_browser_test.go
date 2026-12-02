@@ -3,13 +3,18 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -342,6 +347,128 @@ func TestFrontendPasswordStrengthAndRecoveryLink(t *testing.T) {
 	submitBrowserForm(page, "form.auth-form")
 	if !page.MustHas("a[href='/forgot-password']") || page.MustHas("a[href='/admin/forgot-password']") {
 		t.Fatal("password recovery retry URL is broken")
+	}
+}
+
+func TestFrontendAccountRecoveryByVerifiedEmailE2E(t *testing.T) {
+	acsTestConfig(t)
+	queue := isolateApplicationMail(t)
+
+	user, book := passwordFixture(t)
+	email := fmt.Sprintf("carpincha_%d@example.test", time.Now().UnixNano())
+	if err := db.Model(&user).Updates(map[string]any{"email": email, "email_verified": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	page, base := featureBrowser(t)
+	previousURL := appConfig.PublicURL
+	appConfig.PublicURL = base
+	t.Cleanup(func() { appConfig.PublicURL = previousURL })
+
+	var mu sync.Mutex
+	var delivered []string
+	mailDelivered := make(chan string, 1)
+	mailTestHTTPClient(t, func(request *http.Request) (*http.Response, error) {
+		var payload struct {
+			Content struct{ PlainText string }
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		delivered = append(delivered, payload.Content.PlainText)
+		mu.Unlock()
+		select {
+		case mailDelivered <- payload.Content.PlainText:
+		default:
+		}
+		return &http.Response{StatusCode: 202, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+
+	// 1. Start at /admin/signin and click the recovery link.
+	page.MustNavigate(base + "/admin/signin").MustWaitLoad()
+	page.MustEval(`() => { localStorage.setItem('acceptedCookies', 'true'); const b = document.getElementById('cookie-banner'); if (b) b.style.display = 'none'; }`)
+	if !strings.Contains(page.MustElement("body").MustText(), "Forgot your username or password?") {
+		t.Fatal("expected updated username/password recovery prompt on /admin/signin")
+	}
+	page.MustElement("a[href='/forgot-password']").MustClick()
+	page.MustWaitLoad()
+
+	// 2. Verify /forgot-password UI and submit mixed-case verified email (user forgot their username).
+	if !strings.Contains(page.MustElement("body").MustText(), "Username or Verified Email") {
+		t.Fatal("expected 'Username or Verified Email' label on /forgot-password")
+	}
+	if shotDir := os.Getenv("RECOVERY_SCREENSHOT_DIR"); shotDir != "" {
+		time.Sleep(350 * time.Millisecond)
+		img, err := page.Screenshot(true, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(shotDir, "09-e2e-forgot-password.png"), img, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mixedEmail := "  " + strings.ToUpper(email[:9]) + email[9:] + "  "
+	page.MustElement("input[name='username']").MustInput(mixedEmail)
+	submitBrowserForm(page, "form.auth-form")
+	sentPageText := page.MustEval(`() => document.body.textContent`).Str()
+	if !strings.Contains(sentPageText, "Sign in with your username, or click the secure link") {
+		t.Fatalf("expected confirmation page recovery instructions, got:\n%s", sentPageText)
+	}
+
+	// 3. Extract recovered username + reset link from the delivered email.
+	var emailBody string
+	select {
+	case emailBody = <-mailDelivered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for recovery email delivery")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = queue.shutdown(ctx)
+
+	usernameMatch := regexp.MustCompile(`Account username:\s*(\S+)`).FindStringSubmatch(emailBody)
+	if len(usernameMatch) != 2 || usernameMatch[1] != user.Username {
+		t.Fatalf("expected email to contain recovered username %q, got:\n%s", user.Username, emailBody)
+	}
+	linkMatch := regexp.MustCompile(`https?://[^\s]+/reset-password\?token=[^\s]+`).FindString(emailBody)
+	if linkMatch == "" {
+		t.Fatalf("expected reset-password link in email, got:\n%s", emailBody)
+	}
+
+	// 4. Open reset link in Chromium, confirm username is displayed, and set a new password.
+	page.MustNavigate(linkMatch).MustWaitLoad()
+	resetBodyText := page.MustElement("body").MustText()
+	if !strings.Contains(resetBodyText, "Resetting password for username "+user.Username) {
+		t.Fatalf("expected /reset-password to display username %q, got:\n%s", user.Username, resetBodyText)
+	}
+	if shotDir := os.Getenv("RECOVERY_SCREENSHOT_DIR"); shotDir != "" {
+		time.Sleep(350 * time.Millisecond)
+		img, err := page.Screenshot(true, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(shotDir, "10-e2e-reset-password-with-username.png"), img, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	newPass := "RecoveredCarpincha99!"
+	page.MustElement("#new-password").MustInput(newPass)
+	page.MustElement("#confirm-password").MustInput(newPass)
+	submitBrowserForm(page, "form.auth-form")
+
+	// 5. Sign in on /admin/signin using the recovered username from the email + the new password.
+	if !strings.Contains(page.MustInfo().URL, "/admin/signin") {
+		t.Fatalf("expected redirect to /admin/signin after password reset, got %s", page.MustInfo().URL)
+	}
+	page.MustElement("input[name='username']").MustInput(usernameMatch[1])
+	page.MustElement("input[name='password']").MustInput(newPass)
+	submitBrowserForm(page, "form.auth-form")
+
+	if !strings.Contains(page.MustElement("body").MustText(), book.WebsiteURL) {
+		t.Fatalf("expected signed-in dashboard to show guestbook %q", book.WebsiteURL)
 	}
 }
 

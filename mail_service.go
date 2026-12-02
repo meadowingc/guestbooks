@@ -164,25 +164,39 @@ func SendPasswordResetEmail(recipient, token string) error {
 }
 
 func SendPasswordResetEmailContext(ctx context.Context, recipient, token string) error {
+	return SendPasswordResetAccountEmailContext(ctx, recipient, "", token)
+}
+
+func SendPasswordResetAccountEmailContext(ctx context.Context, recipient, username, token string) error {
 	snapshot, err := mailSnapshotForContext(ctx)
 	if err != nil {
 		return err
 	}
 	ctx = context.WithValue(ctx, mailSnapshotKey{}, snapshot)
-	subject := "[Guestbooks] Password Reset Request"
+	subject := "[Guestbooks] Account Recovery & Password Reset"
 	resetLink := snapshot.publicURL + "/reset-password?token=" + url.QueryEscape(token)
+	signInLink := snapshot.publicURL + "/admin/signin"
+	usernameSection := ""
+	if strings.TrimSpace(username) != "" {
+		usernameSection = fmt.Sprintf(`
+Account username: %s
+
+If you only needed a reminder of your username, you can sign in directly at %s without changing your password.
+`, username, signInLink)
+	}
 	body := fmt.Sprintf(`Hello,
 
-You recently requested to reset your password for your Guestbooks account.
-Click the link below to reset it:
+You recently requested account recovery for your Guestbooks account.
+%s
+To reset your password, click the link below:
 
 %s
 
-If you did not request a password reset, please ignore this email or contact support if you have concerns.
+If you did not request this email, please ignore it or contact support if you have concerns.
 
 This password reset link is only valid for 24 hours.
 
 Regards,
-The Guestbooks Team`, resetLink)
+The Guestbooks Team`, usernameSection, resetLink)
 	return SendMailContext(ctx, []string{recipient}, subject, body)
 }

@@ -1420,40 +1420,57 @@ func ForgotPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Always show success to avoid user enumeration
+	const maxEmailRecoveryMatches = 5
+	trimmedIdentifier := strings.TrimSpace(identifier)
+	var matchedUsers []AdminUser
+
 	user, err := lookupUsername(identifier)
-	if errors.Is(err, gorm.ErrRecordNotFound) && strings.TrimSpace(identifier) != "" {
-		err = db.Where("email = ? AND email_verified = ?", strings.TrimSpace(identifier), true).First(&user).Error
-	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		recordLookupError(w, err, "account")
 		return
 	}
-	if err != nil || user.Email == "" || !user.EmailVerified {
-		renderAdminTemplate(w, r, "password_reset_sent", nil)
-		return
+	if err == nil && user.Email != "" && user.EmailVerified {
+		matchedUsers = append(matchedUsers, user)
+	} else if trimmedIdentifier != "" {
+		if err := db.Where("LOWER(email) = LOWER(?) AND email_verified = ? AND email != ''", trimmedIdentifier, true).
+			Order("id ASC").
+			Limit(maxEmailRecoveryMatches).
+			Find(&matchedUsers).Error; err != nil {
+			recordLookupError(w, err, "account")
+			return
+		}
 	}
-
-	token, err := generateAuthToken()
-	if err != nil {
-		http.Error(w, "Error processing request", http.StatusInternalServerError)
+	if len(matchedUsers) == 0 {
+		renderAdminTemplate(w, r, "password_reset_sent", nil)
 		return
 	}
 
 	// Set token expiration (24 hours from now)
 	expiryTime := time.Now().Add(24 * time.Hour).Unix()
 
-	result := db.Model(&AdminUser{}).
-		Where("id = ? AND email = ? AND email_verified = ? AND password_hash = ?", user.ID, user.Email, true, string(user.PasswordHash)).
-		Updates(map[string]any{"password_reset_token": token, "password_reset_expiry": expiryTime})
-	if result.Error != nil {
-		http.Error(w, "Error processing request", http.StatusInternalServerError)
-		return
-	}
-	if result.RowsAffected == 1 {
-		if err := queueMail(fmt.Sprintf("password reset for admin=%d", user.ID), func(ctx context.Context) error {
-			return SendPasswordResetEmailContext(ctx, user.Email, token)
-		}); err != nil {
-			log.Printf("Queue password reset for admin=%d: %v", user.ID, err)
+	for _, target := range matchedUsers {
+		token, err := generateAuthToken()
+		if err != nil {
+			http.Error(w, "Error processing request", http.StatusInternalServerError)
+			return
+		}
+
+		result := db.Model(&AdminUser{}).
+			Where("id = ? AND email = ? AND email_verified = ? AND password_hash = ?", target.ID, target.Email, true, string(target.PasswordHash)).
+			Updates(map[string]any{"password_reset_token": token, "password_reset_expiry": expiryTime})
+		if result.Error != nil {
+			http.Error(w, "Error processing request", http.StatusInternalServerError)
+			return
+		}
+		if result.RowsAffected == 1 {
+			recipientEmail := target.Email
+			recipientUsername := target.Username
+			adminID := target.ID
+			if err := queueMail(fmt.Sprintf("password reset for admin=%d", adminID), func(ctx context.Context) error {
+				return SendPasswordResetAccountEmailContext(ctx, recipientEmail, recipientUsername, token)
+			}); err != nil {
+				log.Printf("Queue password reset for admin=%d: %v", adminID, err)
+			}
 		}
 	}
 
@@ -1485,9 +1502,11 @@ func ResetPasswordFormHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := struct {
-		Token string
+		Token    string
+		Username string
 	}{
-		Token: token,
+		Token:    token,
+		Username: user.Username,
 	}
 
 	renderAdminTemplate(w, r, "reset_password", data)
