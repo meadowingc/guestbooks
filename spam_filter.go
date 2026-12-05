@@ -56,6 +56,9 @@ var (
 		"how": true, "why": true, "now": true, "right": true, "nice": true,
 		"great": true, "good": true, "cool": true, "site": true, "website": true,
 		"webpage": true, "page": true, "post": true, "blog": true,
+		"hi": true, "hello": true, "hey": true, "thanks": true, "thank": true,
+		"guestbook": true, "guestbooks": true, "keep": true, "keeping": true,
+		"lovely": true,
 	}
 
 	homoglyphToLatin = map[rune]rune{

@@ -208,6 +208,16 @@ func TestSpamColdStartAndEmbeddedSeedClassification(t *testing.T) {
 			name:  "Rank1SEO",
 			text:  `Buy 10,000 high DA dofollow SEO backlinks for $25 at [url=https://cheap-backlinks.example]Cheap Backlinks[/url]!`,
 		},
+		{
+			label: "ai-face-swap-pitch",
+			name:  "FaceSwapAI",
+			text:  "Hi! I run FaceSwapAI (https://faceswap-app.example/), an online AI face swap and video face swap tool. Thanks for keeping a guestbook on this small-web site!",
+		},
+		{
+			label: "ai-generator-short-retry-pitch",
+			name:  "Free AI Generator",
+			text:  "Thanks for the lovely blog and the guestbook tool. I build Free AI Generator (freeaigenerator.ai), a free AI text and image tool site - just sharing in case it is useful to anyone here. Keep up the nice writing!",
+		},
 	}
 	for _, tc := range spamCases {
 		score, suspected, err := classifySubmissionSpam(db, book.AdminUserID, tc.name, tc.text)
@@ -228,6 +238,11 @@ func TestSpamColdStartAndEmbeddedSeedClassification(t *testing.T) {
 			label: "indieweb-greeting-with-link",
 			name:  "clover",
 			text:  "hi!! found your site through the webring and linked back on https://clover-garden.neocities.org/links.html <3",
+		},
+		{
+			label: "legit-bare-ai-domain-greeting",
+			name:  "Sora",
+			text:  "Hi! Thanks for keeping a guestbook alive! Dropped my personal notes at notes.sora.ai :)",
 		},
 		{
 			label: "indie-game-dollar-mention",
@@ -308,6 +323,31 @@ func TestSpamPerOwnerIsolationBaselinePreservationAndAtomicEdit(t *testing.T) {
 	}
 	if rogueNormalHamSuspected {
 		t.Fatal("unbalanced spam-only owner votes diluted global baseline ham protection")
+	}
+
+	// Marking polite-wrapped spam must NOT poison short guestbook greetings ("Hi! Thanks for keeping a guestbook!").
+	politeOwner, politeBook := featureFixture(t)
+	for i := 0; i < 4; i++ {
+		m := Message{
+			GuestbookID: politeBook.ID,
+			Name:        fmt.Sprintf("PitchBot%d", i),
+			Text:        fmt.Sprintf("Hi! Thanks for keeping a lovely guestbook! I run AI video face swap generator tool %d at https://pitch-%d.example", i, i),
+		}
+		if err := db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTransaction(db, func(tx *gorm.DB) error {
+			return recordMessageSpamVerdictTx(tx, politeOwner.ID, m, SpamStatusSpam)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	greetingScore, greetingSuspected, err := classifySubmissionSpam(db, politeOwner.ID, "Bob", "Hi! Thanks for keeping a guestbook alive!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if greetingSuspected {
+		t.Fatalf("short polite guestbook greeting falsely held after polite-wrapper spam training: score=%.4f", greetingScore)
 	}
 
 	// 2. AdminEditMessage atomically learns, updates stored TokensJSON on text edits, and unlearns on unapprove.

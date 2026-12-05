@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
   "spam": [
     {
@@ -165,6 +165,18 @@
     {
       "name": "AdultPlatformsEU",
       "text": "Ontdek betrouwbare adult platforms om gratis porno en erotische livestreams veilig online te bekijken: <a href=\"https://adult-eu.example\">Visit Adult Hub</a>"
+    },
+    {
+      "name": "FaceSwapAI",
+      "text": "I run FaceSwapAI (https://faceswap-tool.example), an online AI face swap and video face swap tool without login."
+    },
+    {
+      "name": "DeepSwapVideo",
+      "text": "I run a browser-based AI video generator, text-to-image tool, and online face swap app at https://deepswap-video.example"
+    },
+    {
+      "name": "Free AI Generator",
+      "text": "I build Free AI Generator (https://ai-generator.example), a free AI text, image, and short-video generator tool: free credits without login after email verification."
     }
   ],
   "ham": [
