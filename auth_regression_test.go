@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,14 +10,43 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"guestbook/constants"
+
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
+
+func solveTestPow(t *testing.T, scopeID uint) (string, string) {
+	t.Helper()
+	challenge, err := powChallengeStore.GenerateChallenge(scopeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for nonce := 0; ; nonce++ {
+		candidate := strconv.FormatInt(int64(nonce), 16)
+		sum := sha256.Sum256([]byte(challenge + candidate))
+		if hasLeadingZeroBits(sum[:], constants.POW_DIFFICULTY) {
+			return challenge, candidate
+		}
+	}
+}
+
+func signupFormWithPow(t *testing.T, username, password string) url.Values {
+	t.Helper()
+	challenge, nonce := solveTestPow(t, signupPowScopeID)
+	return url.Values{
+		"username":     {username},
+		"password":     {password},
+		"powChallenge": {challenge},
+		"powNonce":     {nonce},
+	}
+}
 
 func passwordFixture(t *testing.T) (AdminUser, Guestbook) {
 	t.Helper()
@@ -190,7 +220,83 @@ func TestAccountLegacyUsernameAndBlankLogin(t *testing.T) {
 			status = 409
 		}
 		requireStatus(t, featureRequest(initRouter(), "POST", "/admin/signup",
-			url.Values{"username": {value}, "password": {"valid-password"}}, nil, false), status)
+			signupFormWithPow(t, value, "valid-password"), nil, false), status)
+	}
+}
+
+func TestSignupRequiresValidSingleUsePoWAndRespectsAllowSignups(t *testing.T) {
+	router := initRouter()
+	_, book := featureFixture(t)
+
+	// 1. Challenge endpoint issues a fresh signup PoW challenge with no-store caching.
+	challengeResp := featureRequest(router, "GET", "/api/signup-pow-challenge", nil, nil, false)
+	requireStatus(t, challengeResp, http.StatusOK)
+	if cc := challengeResp.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", cc)
+	}
+	var payload struct {
+		Challenge  string `json:"challenge"`
+		Difficulty int    `json:"difficulty"`
+	}
+	if err := json.NewDecoder(challengeResp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Challenge == "" || payload.Difficulty != constants.POW_DIFFICULTY {
+		t.Fatalf("unexpected signup PoW challenge payload: %+v", payload)
+	}
+
+	// 2. Missing PoW, invalid nonce, and cross-scope guestbook PoW are all rejected with 400.
+	baseName := fmt.Sprintf("pow_signup_%d", time.Now().UnixNano())
+	requireStatus(t, featureRequest(router, "POST", "/admin/signup",
+		url.Values{"username": {baseName}, "password": {"valid-password"}}, nil, false), http.StatusBadRequest)
+	requireStatus(t, featureRequest(router, "POST", "/admin/signup",
+		url.Values{"username": {baseName}, "password": {"valid-password"}, "powChallenge": {payload.Challenge}, "powNonce": {"deadbeef"}}, nil, false), http.StatusBadRequest)
+
+	gbChallenge, gbNonce := solveTestPow(t, book.ID)
+	requireStatus(t, featureRequest(router, "POST", "/admin/signup",
+		url.Values{"username": {baseName}, "password": {"valid-password"}, "powChallenge": {gbChallenge}, "powNonce": {gbNonce}}, nil, false), http.StatusBadRequest)
+
+	// 3. Valid signup PoW succeeds once and cannot be replayed.
+	validForm := signupFormWithPow(t, baseName, "valid-password")
+	requireStatus(t, featureRequest(router, "POST", "/admin/signup", validForm, nil, false), http.StatusSeeOther)
+	validForm.Set("username", baseName+"_replay")
+	requireStatus(t, featureRequest(router, "POST", "/admin/signup", validForm, nil, false), http.StatusBadRequest)
+
+	// 4. When AllowSignups is false, /api/signup-pow-challenge returns 404.
+	prevAllow := appConfig.AllowSignups
+	appConfig.AllowSignups = false
+	t.Cleanup(func() { appConfig.AllowSignups = prevAllow })
+	requireStatus(t, featureRequest(initRouter(), "GET", "/api/signup-pow-challenge", nil, nil, false), http.StatusNotFound)
+}
+
+func TestPublicGuestbookNoindexHeadersAndMetaTag(t *testing.T) {
+	router := initRouter()
+	_, book := featureFixture(t)
+
+	pageResp := featureRequest(router, "GET", fmt.Sprintf("/guestbook/%d", book.ID), nil, nil, false)
+	requireStatus(t, pageResp, http.StatusOK)
+	if got := pageResp.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+		t.Fatalf("GET /guestbook/%d X-Robots-Tag = %q, want noindex, nofollow", book.ID, got)
+	}
+	if !strings.Contains(pageResp.Body.String(), `<meta name="robots" content="noindex, nofollow">`) {
+		t.Fatal("guestbook page missing <meta name=\"robots\" content=\"noindex, nofollow\">")
+	}
+
+	for _, apiPath := range []string{
+		fmt.Sprintf("/api/v1/get-guestbook-messages/%d", book.ID),
+		fmt.Sprintf("/api/v2/get-guestbook-messages/%d", book.ID),
+	} {
+		apiResp := featureRequest(router, "GET", apiPath, nil, nil, false)
+		requireStatus(t, apiResp, http.StatusOK)
+		if got := apiResp.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+			t.Fatalf("GET %s X-Robots-Tag = %q, want noindex, nofollow", apiPath, got)
+		}
+	}
+
+	landingResp := featureRequest(router, "GET", "/", nil, nil, false)
+	requireStatus(t, landingResp, http.StatusOK)
+	if got := landingResp.Header().Get("X-Robots-Tag"); strings.Contains(got, "noindex") {
+		t.Fatalf("landing page should remain indexable, got X-Robots-Tag=%q", got)
 	}
 }
 

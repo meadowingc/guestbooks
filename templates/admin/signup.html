@@ -42,9 +42,20 @@
 
             <div class="form-group">
                 <label class="checkbox-label">
-                    <input type="checkbox" required>
+                    <input type="checkbox" id="terms-checkbox" required>
                     <span>I agree to the <a href="/terms-and-conditions" target="_blank">Terms and Conditions</a></span>
                 </label>
+            </div>
+
+            <div class="form-group">
+                <div id="signup-pow-container" class="signup-pow-box" data-pow-endpoint="/api/signup-pow-challenge">
+                    <label class="checkbox-label signup-pow-label" for="signup-pow-checkbox">
+                        <input type="checkbox" id="signup-pow-checkbox" autocomplete="off">
+                        <span id="signup-pow-status" role="status" aria-live="polite">I'm not a robot</span>
+                    </label>
+                    <input type="hidden" name="powChallenge" id="signup-pow-challenge" value="">
+                    <input type="hidden" name="powNonce" id="signup-pow-nonce" value="">
+                </div>
             </div>
 
             <button type="submit" class="btn btn-primary btn-block">

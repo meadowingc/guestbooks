@@ -406,6 +406,183 @@ document.addEventListener('DOMContentLoaded', function() {
         }, index * 50);
     });
     
+    // Proof-of-Work verification on /admin/signup
+    const signupPowBox = document.getElementById('signup-pow-container');
+    if (signupPowBox) {
+        const signupForm = signupPowBox.closest('form');
+        const powCheckbox = document.getElementById('signup-pow-checkbox');
+        const powStatus = document.getElementById('signup-pow-status');
+        const powChallengeInput = document.getElementById('signup-pow-challenge');
+        const powNonceInput = document.getElementById('signup-pow-nonce');
+        const submitBtn = signupForm ? signupForm.querySelector('button[type="submit"], input[type="submit"]') : null;
+        const powEndpoint = signupPowBox.getAttribute('data-pow-endpoint') || '/api/signup-pow-challenge';
+
+        let powReady = false;
+        let powWorker = null;
+        let workerURL = null;
+        let powRequest = null;
+        let powTimer = null;
+        let activeJob = 0;
+
+        function unsupportedReason() {
+            if (!window.isSecureContext) {
+                return 'Verification requires HTTPS. Open this page over HTTPS to create an account.';
+            }
+            if (!window.crypto || !window.crypto.subtle || typeof Worker !== 'function' || !URL.createObjectURL) {
+                return 'Verification requires Web Crypto and Web Workers. Use a current browser and reload.';
+            }
+            return '';
+        }
+
+        function updateSignupSubmit() {
+            if (submitBtn) {
+                submitBtn.disabled = !powReady;
+            }
+        }
+
+        function clearPowWork() {
+            if (powRequest) powRequest.abort();
+            if (powWorker) powWorker.terminate();
+            if (workerURL) URL.revokeObjectURL(workerURL);
+            clearTimeout(powTimer);
+            powRequest = null;
+            powWorker = null;
+            workerURL = null;
+        }
+
+        function failSignupPow(message) {
+            clearPowWork();
+            powReady = false;
+            powChallengeInput.value = '';
+            powNonceInput.value = '';
+            powCheckbox.checked = false;
+            powCheckbox.disabled = !!unsupportedReason();
+            powStatus.textContent = message;
+            powStatus.className = 'signup-pow-status signup-pow-status--error';
+            updateSignupSubmit();
+        }
+
+        const workerCode = `
+            self.onmessage = async function(event) {
+                try {
+                    const challenge = event.data.challenge;
+                    const difficulty = event.data.difficulty;
+                    const encoder = new TextEncoder();
+                    const batchSize = 64;
+                    for (let base = 0; ; base += batchSize) {
+                        const values = new Array(batchSize);
+                        const digests = new Array(batchSize);
+                        for (let i = 0; i < batchSize; i++) {
+                            const v = (base + i).toString(16);
+                            values[i] = v;
+                            digests[i] = crypto.subtle.digest("SHA-256", encoder.encode(challenge + v));
+                        }
+                        const results = await Promise.all(digests);
+                        for (let i = 0; i < batchSize; i++) {
+                            const hash = new Uint8Array(results[i]);
+                            let valid = true;
+                            for (let bit = 0; bit < difficulty; bit++) {
+                                if (hash[Math.floor(bit / 8)] & (128 >> (bit % 8))) { valid = false; break; }
+                            }
+                            if (valid) { self.postMessage({ found: true, nonce: values[i] }); return; }
+                        }
+                    }
+                } catch (error) { self.postMessage({ error: true }); }
+            };
+        `;
+
+        const initialUnsupported = unsupportedReason();
+        if (initialUnsupported) {
+            powCheckbox.disabled = true;
+            powStatus.textContent = initialUnsupported;
+            powStatus.className = 'signup-pow-status signup-pow-status--error';
+        } else {
+            powStatus.className = 'signup-pow-status';
+        }
+        updateSignupSubmit();
+
+        if (signupForm) {
+            signupForm.addEventListener('submit', function(e) {
+                if (!powReady || !powChallengeInput.value || !powNonceInput.value) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    if (!powCheckbox.disabled) {
+                        powStatus.textContent = 'Check the box to verify you are not a robot.';
+                        powStatus.className = 'signup-pow-status signup-pow-status--error';
+                    }
+                }
+            });
+        }
+
+        powCheckbox.addEventListener('change', async function() {
+            if (!powCheckbox.checked) {
+                clearPowWork();
+                powReady = false;
+                powChallengeInput.value = '';
+                powNonceInput.value = '';
+                powStatus.textContent = 'I\u2019m not a robot';
+                powStatus.className = 'signup-pow-status';
+                updateSignupSubmit();
+                return;
+            }
+            const unsupported = unsupportedReason();
+            if (unsupported) {
+                failSignupPow(unsupported);
+                return;
+            }
+            clearPowWork();
+            const job = ++activeJob;
+            powReady = false;
+            updateSignupSubmit();
+            powCheckbox.disabled = true;
+            powStatus.textContent = 'Verifying\u2026';
+            powStatus.className = 'signup-pow-status signup-pow-status--loading';
+            powRequest = new AbortController();
+            powTimer = setTimeout(function() {
+                activeJob++;
+                failSignupPow('Verification timed out. Check the box to try again.');
+            }, 60000);
+
+            try {
+                const response = await fetch(powEndpoint, { signal: powRequest.signal });
+                if (!response.ok || response.redirected) throw new Error('Challenge unavailable');
+                const data = await response.json();
+                if (!data || typeof data.challenge !== 'string' || !data.challenge ||
+                    !Number.isInteger(data.difficulty) || data.difficulty < 1 || data.difficulty > 256) {
+                    throw new Error('Invalid challenge');
+                }
+                if (job !== activeJob) return;
+                workerURL = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }));
+                powWorker = new Worker(workerURL);
+                powWorker.onerror = powWorker.onmessageerror = function(event) {
+                    if (event && event.preventDefault) event.preventDefault();
+                    if (job === activeJob) failSignupPow('Verification worker failed. Check the box to retry.');
+                };
+                powWorker.onmessage = function(event) {
+                    if (job !== activeJob) return;
+                    if (event.data && event.data.found === true && typeof event.data.nonce === 'string' && /^[0-9a-f]+$/i.test(event.data.nonce)) {
+                        powChallengeInput.value = data.challenge;
+                        powNonceInput.value = event.data.nonce;
+                        clearPowWork();
+                        powReady = true;
+                        powCheckbox.checked = true;
+                        powCheckbox.disabled = true;
+                        powStatus.textContent = 'Verified \u2713';
+                        powStatus.className = 'signup-pow-status signup-pow-status--verified';
+                        updateSignupSubmit();
+                    } else {
+                        failSignupPow('Verification worker failed. Check the box to try again.');
+                    }
+                };
+                powWorker.postMessage({ challenge: data.challenge, difficulty: data.difficulty });
+            } catch (err) {
+                if (job === activeJob) {
+                    failSignupPow('Verification failed. Check the box to try again.');
+                }
+            }
+        });
+    }
+
     // Enhance form submissions with loading state
     const forms = document.querySelectorAll('form');
     forms.forEach(form => {

@@ -33,6 +33,16 @@ func submitBrowserForm(page *rod.Page, selector string) {
 	page.MustWaitLoad()
 }
 
+func browserSignUp(page *rod.Page, baseURL, username, password string) {
+	page.MustNavigate(baseURL + "/admin/signup").MustWaitLoad()
+	page.MustElement("input[name='username']").MustInput(username)
+	page.MustElement("input[name='password']").MustInput(password)
+	page.MustElement("#terms-checkbox").MustClick()
+	page.MustElement("#signup-pow-checkbox").MustClick()
+	page.Timeout(60 * time.Second).MustWait(`() => !document.querySelector("form.auth-form button[type='submit']").disabled`)
+	submitBrowserForm(page, "form.auth-form")
+}
+
 func TestNotificationStatusBrowserJourney(t *testing.T) {
 	type delivery struct{ email, token string }
 	deliveries := make(chan delivery, 4)
@@ -324,5 +334,31 @@ func TestPrivateEmailBrowserModerationJourney(t *testing.T) {
 	page.MustWait(`() => document.querySelector("#guestbooks___guestbook-messages-container").textContent.includes("Browser message")`)
 	if strings.Contains(page.MustElement("body").MustText(), "moderation-private@example.test") {
 		t.Fatal("approval exposed the private email")
+	}
+}
+
+func TestSignupBrowserRealPoW(t *testing.T) {
+	page, base := featureBrowser(t)
+	page.MustNavigate(base + "/admin/signup").MustWaitLoad()
+
+	// Submit starts disabled until Proof-of-Work succeeds.
+	if !page.MustElement("form.auth-form button[type='submit']").MustProperty("disabled").Bool() {
+		t.Fatal("signup submit button should start disabled until PoW is solved")
+	}
+
+	username := fmt.Sprintf("pow_browser_%d", time.Now().UnixNano())
+	page.MustElement("input[name='username']").MustInput(username)
+	page.MustElement("input[name='password']").MustInput("valid-password-123")
+	page.MustElement("#terms-checkbox").MustClick()
+	page.MustElement("#signup-pow-checkbox").MustClick()
+	page.Timeout(60 * time.Second).MustWait(`() => document.querySelector("#signup-pow-status").textContent === "Verified ✓" && !document.querySelector("form.auth-form button[type='submit']").disabled`)
+
+	submitBrowserForm(page, "form.auth-form")
+	if !strings.HasSuffix(page.MustInfo().URL, "/admin") {
+		t.Fatalf("expected redirect to /admin after PoW signup, got %s", page.MustInfo().URL)
+	}
+	var user AdminUser
+	if err := db.Where("username = ?", username).First(&user).Error; err != nil {
+		t.Fatalf("expected user %q in DB after PoW signup: %v", username, err)
 	}
 }

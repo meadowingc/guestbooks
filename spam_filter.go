@@ -27,6 +27,7 @@ const (
 	spamRobinsonStrength       float64 = 2.5
 	spamPriorProbability       float64 = 0.4
 	spamSuspectedThreshold     float64 = 0.85
+	spamRawMarkupHoldFloor     float64 = 0.88
 	spamBaselineEquivalentDocs float64 = 36.0
 	spamOwnerVoteWeight        float64 = 4.0
 	maxSingleURLTokenProb      float64 = 0.72
@@ -385,9 +386,6 @@ func classifySubmissionSpam(database *gorm.DB, ownerAdminUserID uint, name, text
 	if err := database.Where("admin_user_id IN ? AND token IN ?", scopeIDs, tokens).Find(&rows).Error; err != nil {
 		return 0, false, err
 	}
-	if len(rows) == 0 {
-		return 0, false, nil
-	}
 
 	byToken := make(map[string]*aggregatedTokenCounts, len(tokens))
 	for _, row := range rows {
@@ -403,6 +401,25 @@ func classifySubmissionSpam(database *gorm.DB, ownerAdminUserID uint, name, text
 			agg.ownerSpam += row.SpamCount
 			agg.ownerHam += row.HamCount
 		}
+	}
+
+	// Plain-text guestbook messages never render HTML or BBCode links; hold raw markup
+	// links as suspected spam unless this owner explicitly trained them as ham.
+	hasRawMarkupLink := false
+	for _, tok := range tokens {
+		if tok == "feat:html_link" || tok == "feat:bbcode_link" {
+			agg := byToken[tok]
+			if agg == nil || agg.ownerHam <= agg.ownerSpam {
+				hasRawMarkupLink = true
+				break
+			}
+		}
+	}
+	if len(rows) == 0 {
+		if hasRawMarkupLink {
+			return spamRawMarkupHoldFloor, true, nil
+		}
+		return 0, false, nil
 	}
 
 	hasBaseline := baseStat.SpamDocs >= spamMinCorpusDocs && baseStat.HamDocs >= spamMinCorpusDocs
@@ -450,6 +467,9 @@ func classifySubmissionSpam(database *gorm.DB, ownerAdminUserID uint, name, text
 		})
 	}
 	if len(candidates) == 0 {
+		if hasRawMarkupLink {
+			return spamRawMarkupHoldFloor, true, nil
+		}
 		return 0, false, nil
 	}
 
@@ -475,6 +495,9 @@ func classifySubmissionSpam(database *gorm.DB, ownerAdminUserID uint, name, text
 		posterior = 0.0
 	} else {
 		posterior = 1.0 / (1.0 + math.Exp(-logOdds))
+	}
+	if hasRawMarkupLink && posterior < spamRawMarkupHoldFloor {
+		posterior = spamRawMarkupHoldFloor
 	}
 	return posterior, posterior >= spamSuspectedThreshold, nil
 }

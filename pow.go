@@ -148,6 +148,29 @@ func (cs *ChallengeStore) StartCleanupLoop(ctx context.Context) <-chan struct{} 
 // Global challenge store, initialized in main().
 var powChallengeStore *ChallengeStore
 
+// signupPowScopeID isolates /admin/signup Proof-of-Work challenges from positive guestbook IDs.
+const signupPowScopeID uint = 0
+
+// SignupPowChallengeHandler handles GET /api/signup-pow-challenge.
+func SignupPowChallengeHandler(w http.ResponseWriter, r *http.Request) {
+	if !appConfig.AllowSignups {
+		http.NotFound(w, r)
+		return
+	}
+	challenge, err := powChallengeStore.GenerateChallenge(signupPowScopeID)
+	if err != nil {
+		log.Printf("Error generating signup PoW challenge: %v", err)
+		http.Error(w, "Error generating challenge", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"challenge":  challenge,
+		"difficulty": constants.POW_DIFFICULTY,
+	})
+}
+
 // PowChallengeHandler handles GET /api/pow-challenge/{guestbookID}.
 // It returns a JSON object with a fresh challenge string.
 func PowChallengeHandler(w http.ResponseWriter, r *http.Request) {

@@ -1162,3 +1162,81 @@ func TestEmbeddedBaselineV4CatchesCJKAdultPharmaSpamAndUpgradesIdempotently(t *t
 		}
 	}
 }
+
+func TestRawMarkupLinksHeldByDefaultAndOverridablePerOwner(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	ownerA, bookA := featureFixture(t)
+	ownerB, _ := featureFixture(t)
+
+	// 1. Neutral hosting blurb with raw <a href=>, short CJK <a href=>, and BBCode [url=] are all held (>= 0.85).
+	rawCases := []struct {
+		label string
+		name  string
+		text  string
+	}{
+		{
+			label: "neutral hosting <a href>",
+			name:  "VPS for website",
+			text:  "A VPS for a website is a virtual server with dedicated resources that improves loading speed and stability. <a href=https://vps-host.example/>VPS for website</a>",
+		},
+		{
+			label: "short CJK <a href>",
+			name:  "小雨",
+			text:  "很喜歡你的分享與排版。\n<a href=\"https://promo-link.example\">點此查看</a>",
+		},
+		{
+			label: "short BBCode [url=]",
+			name:  "Guest",
+			text:  "Sharing a quick note here [url=https://promo-link.example]my link[/url]",
+		},
+	}
+	for _, tc := range rawCases {
+		score, isSpam, err := classifySubmissionSpam(db, ownerA.ID, tc.name, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !isSpam || score < spamSuspectedThreshold {
+			t.Fatalf("%s should be held (>= %.2f), got isSpam=%v score=%.4f", tc.label, spamSuspectedThreshold, isSpam, score)
+		}
+	}
+
+	// 2. Plain URLs and '<3' emoticons without HTML/BBCode link markup still pass cleanly.
+	plainScore, plainFlagged, err := classifySubmissionSpam(db, ownerA.ID, "clover", "hi!! love your layout <3 my page is https://clover.neocities.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plainFlagged {
+		t.Fatalf("plain URL + <3 emoticon should not be held: score=%.4f", plainScore)
+	}
+
+	// 3. If ownerA explicitly approves a raw <a href=> credit note, ownerA's model allows it while ownerB stays protected.
+	creditMsg := Message{
+		GuestbookID: bookA.ID,
+		Name:        "Knixie",
+		Text:        `Just finished setting up my page! Credit goes to <a href="https://guestbooks.meadow.cafe">meadow.cafe</a>`,
+		Approved:    false,
+		SpamStatus:  SpamStatusSuspected,
+	}
+	if err := db.Create(&creditMsg).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := approveMessagesWithHamTraining(ownerA.ID, bookA.ID, []uint{creditMsg.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, flaggedForA, err := classifySubmissionSpam(db, ownerA.ID, "Friend", `Nice setup! Built with <a href="https://guestbooks.meadow.cafe">Guestbooks</a>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flaggedForA {
+		t.Fatal("ownerA explicitly approved raw HTML link ham; expected personal override to allow benign credit link")
+	}
+
+	_, flaggedForB, err := classifySubmissionSpam(db, ownerB.ID, "Friend", `Nice setup! Built with <a href="https://guestbooks.meadow.cafe">Guestbooks</a>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !flaggedForB {
+		t.Fatal("ownerB has not overridden raw HTML links; expected raw <a href=> to remain held")
+	}
+}

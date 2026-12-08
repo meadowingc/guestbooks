@@ -69,11 +69,7 @@ func TestGuestbookBasicFlow(t *testing.T) {
 
 	// Step 1: Sign up
 	t.Log("Step 1: Creating admin account")
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick() // Accept terms and conditions
-	submitBrowserForm(page, "form.auth-form")
+	browserSignUp(page, testBaseURL, username, password)
 
 	// Wait for the URL to actually be /admin (not /admin/signup or /admin/signin)
 	// This ensures the signup succeeded and we're authenticated
@@ -338,13 +334,7 @@ func TestBulkDeleteMessages(t *testing.T) {
 
 	// Step 1: Sign up
 	t.Log("Step 1: Creating admin account")
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	page.MustElement("form button[type='submit']").MustClick()
-	page.MustWaitLoad()
+	browserSignUp(page, testBaseURL, username, password)
 	page.MustWaitStable()
 	time.Sleep(500 * time.Millisecond)
 
@@ -592,13 +582,7 @@ func TestBulkDeleteSelectAll(t *testing.T) {
 	password := "testpassword123"
 
 	// Setup account and guestbook
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	page.MustElement("form button[type='submit']").MustClick()
-	page.MustWaitLoad()
+	browserSignUp(page, testBaseURL, username, password)
 	page.MustWaitStable()
 
 	page.MustNavigate(testBaseURL + "/admin/guestbook/new")
@@ -676,13 +660,7 @@ func TestBulkApproveMessages(t *testing.T) {
 	username := fmt.Sprintf("bulkapprove_%d", time.Now().UnixNano())
 	password := "testpassword123"
 
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	page.MustElement("form button[type='submit']").MustClick()
-	page.MustWaitLoad()
+	browserSignUp(page, testBaseURL, username, password)
 	page.MustWaitStable()
 
 	var user AdminUser
@@ -867,13 +845,7 @@ func TestReplyToMessage(t *testing.T) {
 
 	// Step 1: Sign up
 	t.Log("Step 1: Creating admin account")
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	page.MustElement("form button[type='submit']").MustClick()
-	page.MustWaitLoad()
+	browserSignUp(page, testBaseURL, username, password)
 	page.MustWaitStable()
 	time.Sleep(500 * time.Millisecond)
 
@@ -1348,13 +1320,7 @@ func TestReplyCacheInvalidation(t *testing.T) {
 
 	// Setup account and guestbook
 	t.Log("Setting up account and guestbook")
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	page.MustElement("form button[type='submit']").MustClick()
-	page.MustWaitLoad()
+	browserSignUp(page, testBaseURL, username, password)
 	page.MustWaitStable()
 
 	page.MustNavigate(testBaseURL + "/admin/guestbook/new")
@@ -1479,13 +1445,7 @@ func TestDisplayNameOnReplies(t *testing.T) {
 
 	// Step 1: Sign up
 	t.Log("Step 1: Creating admin account")
-	page.MustNavigate(testBaseURL + "/admin/signup")
-	page.MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	page.MustElement("form button[type='submit']").MustClick()
-	page.MustWaitLoad()
+	browserSignUp(page, testBaseURL, username, password)
 	page.MustWaitStable()
 	time.Sleep(500 * time.Millisecond)
 

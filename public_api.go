@@ -160,6 +160,7 @@ func publicAPIError(w http.ResponseWriter, err error) {
 
 func writePublicJSON(w http.ResponseWriter, value any, hit bool) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("X-Cache", "MISS")
 	if hit {
 		w.Header().Set("X-Cache", "HIT")

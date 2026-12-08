@@ -23,11 +23,7 @@ func TestSpamFilterBrowserJourney(t *testing.T) {
 	password := "journey-spam-password"
 
 	// 1. Sign up and accept cookie notice.
-	page.MustNavigate(testBaseURL + "/admin/signup").MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	submitBrowserForm(page, "form.auth-form")
+	browserSignUp(page, testBaseURL, username, password)
 
 	// 2. Create an auto-approved guestbook; verify spamFilterEnabled is checked by default.
 	page.MustNavigate(testBaseURL + "/admin/guestbook/new").MustWaitLoad()
@@ -189,11 +185,7 @@ func TestSpamFilterMobileViewportAndOptInHint(t *testing.T) {
 	username := fmt.Sprintf("spam_mobile_%d", time.Now().UnixNano())
 	password := "mobile-spam-password"
 
-	page.MustNavigate(testBaseURL + "/admin/signup").MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	submitBrowserForm(page, "form.auth-form")
+	browserSignUp(page, testBaseURL, username, password)
 
 	page.MustNavigate(testBaseURL + "/admin/guestbook/new").MustWaitLoad()
 	if btn, err := page.Timeout(2 * time.Second).Element("#accept-cookies"); err == nil && btn != nil {

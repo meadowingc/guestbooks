@@ -210,6 +210,12 @@ func AdminSignUp(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Password must contain 1 to 72 bytes", http.StatusBadRequest)
 			return
 		}
+		powChallenge := strings.TrimSpace(r.FormValue("powChallenge"))
+		powNonce := strings.TrimSpace(r.FormValue("powNonce"))
+		if powChallenge == "" || powNonce == "" || powChallengeStore == nil || !powChallengeStore.VerifyPow(powChallenge, powNonce, signupPowScopeID) {
+			http.Error(w, "Proof-of-work verification failed. Please complete the verification check and try again.", http.StatusBadRequest)
+			return
+		}
 		matches, err := normalizedUsernameMatches(username)
 		if err != nil {
 			recordLookupError(w, err, "account")

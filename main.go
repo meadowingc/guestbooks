@@ -258,6 +258,7 @@ func initRouter() *chi.Mux {
 	r.With(validRouteIDs).Get("/resources/css/guestbook/{guestbookID}.css", GuestbookStyles)
 
 	r.With(validRouteIDs).Get("/api/pow-challenge/{guestbookID}", PowChallengeHandler)
+	r.Get("/api/signup-pow-challenge", SignupPowChallengeHandler)
 
 	r.Get("/api/v1/get-guestbook-messages/{guestbookID}", PublicMessagesV1)
 	r.Get("/api/v2/get-guestbook-messages/{guestbookID}", PublicMessagesV2)

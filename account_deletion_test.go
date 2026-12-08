@@ -97,7 +97,7 @@ func TestDeleteAccountPurgesOwnedDataOnly(t *testing.T) {
 	requireStatus(t, featureRequest(router, "POST", "/admin/signin",
 		url.Values{"username": {user.Username}, "password": {"original-password"}}, nil, false), http.StatusUnauthorized)
 	requireStatus(t, featureRequest(router, "POST", "/admin/signup",
-		url.Values{"username": {user.Username}, "password": {"new-password"}}, nil, false), http.StatusSeeOther)
+		signupFormWithPow(t, user.Username, "new-password"), nil, false), http.StatusSeeOther)
 }
 
 func TestDeleteAccountRejectionsKeepData(t *testing.T) {

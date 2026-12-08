@@ -192,7 +192,7 @@ retention remain unchanged; protect database files and backups accordingly.
 ### Bootstrapping your first user
 
 1. Start the server with `admin.allow_signups: true`.
-2. Visit `/admin/signup` and create your account.
+2. Visit `/admin/signup` over HTTPS (or `http://localhost` / `http://127.0.0.1` locally, since browser Proof-of-Work verification uses Web Crypto) and create your account.
 3. Edit `config.yaml`, set `admin.allow_signups: false`, restart the server.
 
 ### Seeding the Bayesian spam filter

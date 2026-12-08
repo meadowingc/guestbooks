@@ -46,11 +46,7 @@ func TestAccountDeletionBrowserJourney(t *testing.T) {
 	username := fmt.Sprintf("delete_journey_%d", time.Now().UnixNano())
 	password := "journey-password"
 
-	page.MustNavigate(testBaseURL + "/admin/signup").MustWaitLoad()
-	page.MustElement("input[name='username']").MustInput(username)
-	page.MustElement("input[name='password']").MustInput(password)
-	page.MustElement("input[type='checkbox']").MustClick()
-	submitBrowserForm(page, "form.auth-form")
+	browserSignUp(page, testBaseURL, username, password)
 
 	page.MustNavigate(testBaseURL + "/admin/guestbook/new").MustWaitLoad()
 	page.MustElement("input[name='websiteURL']").MustInput("https://delete-journey.example")

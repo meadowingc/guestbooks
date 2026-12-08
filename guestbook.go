@@ -117,6 +117,7 @@ func GuestbookPage(w http.ResponseWriter, r *http.Request) {
 		data.ConfirmationMessage = guestbookData.SubmissionMessage
 	}
 
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	err := pageTemplate.Execute(w, data)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

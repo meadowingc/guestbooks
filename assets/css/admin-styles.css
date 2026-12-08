@@ -1276,6 +1276,32 @@ tbody tr:hover {
   color: var(--gray-700);
 }
 
+.signup-pow-box {
+  border: 1px solid var(--gray-200);
+  background: var(--gray-50);
+  border-radius: var(--border-radius-sm);
+  padding: 0.75rem 0.875rem;
+}
+
+.auth-form .signup-pow-label {
+  margin-bottom: 0;
+  font-weight: 500;
+}
+
+.signup-pow-status--loading {
+  color: var(--gray-600) !important;
+  font-style: italic;
+}
+
+.signup-pow-status--verified {
+  color: var(--success-color) !important;
+  font-weight: 600;
+}
+
+.signup-pow-status--error {
+  color: var(--error-color) !important;
+}
+
 .btn-block {
   width: 100%;
   padding: 0.75rem;
