@@ -29,11 +29,14 @@ In your guestbook's **Edit settings** page:
   Every account starts protected by an embedded baseline dictionary, and
   clicking **Not Spam · Approve** or **Spam** trains your own isolated
   per-account model (evaluating message & name content plus structural link
-  signals, never visitor emails or website domains). Suspected spam is never
-  silently discarded: even on auto-approved guestbooks, flagged submissions are
-  held as **Pending** with a **Suspected Spam** badge. Normal **Delete** does
-  not train the spam filter. Hosted pages, iframe embeds, JavaScript embeds,
-  and plain-HTML forms are protected without changing your embed code.
+  signals, never visitor emails or website domains). Links in the **Name**
+  field are rejected (visitors use the optional **Website** field instead), and
+  rapid cross-guestbook verbatim long blasts are held automatically. Suspected
+  spam is never silently discarded: even on auto-approved guestbooks, flagged
+  submissions are held as **Pending** with a **Suspected Spam** badge. Normal
+  **Delete** does not train the spam filter. Hosted pages, iframe embeds,
+  JavaScript embeds, and plain-HTML forms are protected without changing your
+  embed code.
 
 Hosted pages and iframe embeds update automatically. For custom JavaScript
 embeds, copy the optional email field from **Get embed code** into your site's

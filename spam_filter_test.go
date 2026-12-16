@@ -1240,3 +1240,240 @@ func TestRawMarkupLinksHeldByDefaultAndOverridablePerOwner(t *testing.T) {
 		t.Fatal("ownerB has not overridden raw HTML links; expected raw <a href=> to remain held")
 	}
 }
+
+func TestNameDisallowsLinksWhileAllowingHandlesAndPronouns(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	router := initRouter()
+	_, book := featureFixture(t)
+
+	rejectedNames := []struct {
+		label string
+		name  string
+	}{
+		{"https URL", "https://promo-site.example"},
+		{"www URL", "www.flightdelay.example"},
+		{"promo with URL in name", "3,000 BONUS. TAKE -> https://www.google.example/share?q=abc"},
+		{"bare domain with path", "Transfer # X6058 -> graph.org/BITCOIN-MINING-08"},
+		{"telegram shortlink", "VIP t.me/crypto_signals"},
+		{"raw HTML anchor", `<strong><a href="https://pr-site.example">primer-1</a></strong>`},
+		{"BBCode link", `[url=https://seo.example]SEO[/url]`},
+		{"zero-width obfuscated URL", "https\u200b://hidden-link.example"},
+		{"percent-encoded HTML link", `%3ca%20href%3d"https://spin.example"%3espin%3c/a%3e`},
+	}
+	for i, tc := range rejectedNames {
+		form := url.Values{
+			"name": {tc.name},
+			"text": {"Hello there!"},
+		}
+		req := httptest.NewRequest("POST", fmt.Sprintf("/guestbook/%d/submit", book.ID), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:12345", 60+i)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		requireStatus(t, rec, http.StatusBadRequest)
+		if !strings.Contains(rec.Body.String(), "Website field") {
+			t.Fatalf("%s: expected helpful Website field error, got %q", tc.label, rec.Body.String())
+		}
+	}
+
+	allowedNames := []string{
+		"th.blog.br",
+		"Alex (they/them)",
+		"Dr. J.R. Tolkien",
+		"clover",
+		"小雨",
+	}
+	for i, name := range allowedNames {
+		form := url.Values{
+			"name":    {name},
+			"website": {"https://friend.neocities.org"},
+			"text":    {"Lovely guestbook and cozy layout!"},
+		}
+		req := httptest.NewRequest("POST", fmt.Sprintf("/guestbook/%d/submit", book.ID), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:12345", 80+i)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		requireStatus(t, rec, http.StatusCreated)
+	}
+}
+
+func TestEmbeddedBaselineV6CatchesB2BProxyRedesignSpamWithoutGreetingFalsePositives(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	owner, _ := featureFixture(t)
+
+	ds, err := loadEmbeddedSpamSeedDataset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds.Version < 6 {
+		t.Fatalf("expected embedded spam seed dataset version >= 6, got %d", ds.Version)
+	}
+
+	spamSamples := []struct {
+		label string
+		name  string
+		text  string
+	}{
+		{
+			label: "Jodhpur natural stone B2B blast",
+			name:  "Indian Stone Inc",
+			text:  "Hello, I enjoyed browsing your site. I work with Indian Stone Inc, a natural stone manufacturer and exporter based in Jodhpur, India since 2012. Wishing you continued success.",
+		},
+		{
+			label: "Jodhpur sourcing & QC agent blast",
+			name:  "QualityLink Global",
+			text:  "Hello, I enjoyed browsing your site. I work with QualityLink Global, a sourcing and quality-control agent based in Jodhpur, India since 2012, helping businesses check suppliers and product quality before shipment. Wishing you continued success.",
+		},
+		{
+			label: "multi-account proxy pitch",
+			name:  "Arturo",
+			text:  "Running many accounts or several campaigns from one place means clean connections matter. KiteProxy supplies dedicated proxies with fast connection speeds for multi-account setups. Ready when you are — https://proxy-service.example",
+		},
+		{
+			label: "web redesign agency cold pitch",
+			name:  "Trever",
+			text:  "Hey! We help businesses redesign and refresh their websites. I'd be happy to share samples of our work and pricing if you're interested. You can book a time with me to chat: https://redesign-call.example",
+		},
+	}
+	for _, tc := range spamSamples {
+		score, suspected, err := classifySubmissionSpam(db, owner.ID, tc.name, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !suspected || score < spamSuspectedThreshold {
+			t.Fatalf("%s was not caught: score=%.4f suspected=%v", tc.label, score, suspected)
+		}
+	}
+
+	cleanGreetings := []struct {
+		label string
+		name  string
+		text  string
+	}{
+		{
+			label: "pure polite wrapper without pitch",
+			name:  "Maya",
+			text:  "Hello, I enjoyed browsing your site and reading your essays! Wishing you continued success with your writing.",
+		},
+		{
+			label: "short website compliment",
+			name:  "Visitor",
+			text:  "I really like your website!",
+		},
+		{
+			label: "self-hosting indie note",
+			name:  "Chris",
+			text:  "Thanks for sharing your self-hosting notes with SQLite and systemd! Super clean setup.",
+		},
+	}
+	for _, tc := range cleanGreetings {
+		score, suspected, err := classifySubmissionSpam(db, owner.ID, tc.name, tc.text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if suspected {
+			t.Fatalf("%s falsely flagged as spam: score=%.4f", tc.label, score)
+		}
+	}
+}
+
+func TestRecentCrossGuestbookLongBlastHold(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	router := initRouter()
+
+	var books []Guestbook
+	var owners []AdminUser
+	for i := 0; i < 6; i++ {
+		o, b := featureFixture(t)
+		owners = append(owners, o)
+		books = append(books, b)
+	}
+
+	// 1. Short genuine compliment (<80 chars) across 6 guestbooks is NEVER held.
+	for i, b := range books {
+		form := url.Values{
+			"name":    {"FriendlyReader"},
+			"website": {"https://reader.bearblog.dev"},
+			"text":    {"I really like your website and cozy pixel art!"},
+		}
+		req := httptest.NewRequest("POST", fmt.Sprintf("/guestbook/%d/submit", b.ID), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:12345", 90+i)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		requireStatus(t, rec, http.StatusCreated)
+
+		var msg Message
+		if err := db.Where("guestbook_id = ?", b.ID).Order("id desc").First(&msg).Error; err != nil {
+			t.Fatal(err)
+		}
+		if !msg.Approved || msg.SpamStatus != SpamStatusNone {
+			t.Fatalf("short greeting on book #%d was falsely held: Approved=%v SpamStatus=%q", i+1, msg.Approved, msg.SpamStatus)
+		}
+	}
+
+	// 2. Long (>=80 chars) verbatim prose blasted across >=4 distinct guestbooks within 24h:
+	// first 3 auto-approve, 4th+ held as Suspected Spam (even if book #1's copy was soft-deleted as spam).
+	novelBlast := "Hello from Yorkshire! A small winter hallway tip: vacuum rugs slowly in two directions and blot muddy marks right away instead of rubbing them deeper into the pile."
+	for i := 0; i < 5; i++ {
+		form := url.Values{
+			"name":    {"HallwayTipBot"},
+			"website": {"https://carpet-example.co.uk"},
+			"text":    {novelBlast},
+		}
+		req := httptest.NewRequest("POST", fmt.Sprintf("/guestbook/%d/submit", books[i].ID), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:12345", 110+i)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		requireStatus(t, rec, http.StatusCreated)
+
+		var msg Message
+		if err := db.Where("guestbook_id = ? AND name = ?", books[i].ID, "HallwayTipBot").Order("id desc").First(&msg).Error; err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			// Owner #1 marks their copy as Spam (soft-deleting it with SpamStatusSpam); it must still count toward the 24h blast.
+			spamResp := featureRequest(router, "POST", fmt.Sprintf("/admin/guestbook/%d/message/%d/spam", books[0].ID, msg.ID), url.Values{}, &owners[0], false)
+			requireStatus(t, spamResp, http.StatusSeeOther)
+		}
+		if i < 3 {
+			if !msg.Approved || msg.SpamStatus != SpamStatusNone {
+				t.Fatalf("expected novel prose on guestbook #%d (<4) to pass initially, got Approved=%v SpamStatus=%q", i+1, msg.Approved, msg.SpamStatus)
+			}
+		} else {
+			if msg.Approved || msg.SpamStatus != SpamStatusSuspected || msg.SpamScore < spamRawMarkupHoldFloor {
+				t.Fatalf("expected 24h long blast on guestbook #%d (>=4) to be held, got Approved=%v SpamStatus=%q Score=%.2f",
+					i+1, msg.Approved, msg.SpamStatus, msg.SpamScore)
+			}
+		}
+	}
+
+	// 3. Long (>=80 chars) greeting spread across multiple days (>24h ago) is NOT held.
+	slowGreeting := "Hello friend! Found your blog through the indie webring this week and loved reading your autumn photography travel notes so much!"
+	oldTime := time.Now().Add(-30 * time.Hour)
+	for i := 0; i < 3; i++ {
+		m := Message{
+			Model:       gorm.Model{CreatedAt: oldTime},
+			GuestbookID: books[i].ID,
+			Name:        "Clare",
+			Text:        slowGreeting,
+			Approved:    true,
+		}
+		if err := db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	isBlast, err := isRecentCrossGuestbookLongBlast(db, books[3].ID, slowGreeting, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isBlast {
+		t.Fatal("multi-day slow greeting (>24h old) should not trigger 24h blast hold")
+	}
+}

@@ -276,6 +276,18 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 		if count != 1 {
 			return gorm.ErrRecordNotFound
 		}
+		if guestbook.SpamFilterEnabled() && message.SpamStatus != SpamStatusSuspected {
+			isBlast, blastErr := isRecentCrossGuestbookLongBlast(tx, guestbook.ID, text, time.Now())
+			if blastErr != nil {
+				log.Printf("Spam blast check failed for guestbook=%d: %v", guestbook.ID, blastErr)
+			} else if isBlast {
+				message.Approved = false
+				message.SpamStatus = SpamStatusSuspected
+				if message.SpamScore < spamRawMarkupHoldFloor {
+					message.SpamScore = spamRawMarkupHoldFloor
+				}
+			}
+		}
 		return tx.Create(&message).Error
 	})
 	if saveErr != nil {

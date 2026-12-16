@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
   "spam": [
     {
@@ -177,6 +177,30 @@
     {
       "name": "Free AI Generator",
       "text": "I build Free AI Generator (https://ai-generator.example), a free AI text, image, and short-video generator tool: free credits without login after email verification."
+    },
+    {
+      "name": "StoneExporterWholesale",
+      "text": "Natural stone manufacturer and exporter based in Jodhpur, India supplying wholesale marble, granite, and sandstone for commercial buyers before shipment."
+    },
+    {
+      "name": "QualitySourcingAgent",
+      "text": "Sourcing and quality-control agent based in Jodhpur, India helping businesses check factory suppliers, wholesale manufacturer exporter lines, and product quality before shipment."
+    },
+    {
+      "name": "ProxySetupService",
+      "text": "Dedicated residential proxies with fast connection speeds for multi-account setups, account hygiene, and bulk campaign workflows at https://proxy-hub.example"
+    },
+    {
+      "name": "BulkAccountProxies",
+      "text": "Clean datacenter proxies and bulk verified accounts with fast connection speeds for multi-account setups and instant restocks: https://bulk-proxies.example"
+    },
+    {
+      "name": "WebRedesignAgency",
+      "text": "Our agency helps businesses redesign and refresh their websites to convert clients. Happy to share samples of our work and pricing—book a time to chat at https://agency-call.example"
+    },
+    {
+      "name": "WebsiteRefreshStudio",
+      "text": "We help businesses redesign and refresh their commercial websites. Happy to share samples of our work and pricing packages if you want to book a time to connect: https://redesign-quote.example"
     }
   ],
   "ham": [

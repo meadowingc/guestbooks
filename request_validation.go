@@ -61,6 +61,9 @@ func messageInputError(name, text, website string) error {
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxNameCharacters {
 		return fmt.Errorf("name must contain 1 to %d characters", maxNameCharacters)
 	}
+	if nameContainsDisallowedLink(name) {
+		return errors.New("name cannot contain links — use the optional Website field instead")
+	}
 	if text == "" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > constants.MAX_MESSAGE_LENGTH {
 		return fmt.Errorf("message must contain 1 to %d characters", constants.MAX_MESSAGE_LENGTH)
 	}

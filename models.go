@@ -147,12 +147,15 @@ type SpamTrainingVote struct {
 }
 
 func autoMigrateModels(database *gorm.DB) error {
-	return database.AutoMigrate(
+	if err := database.AutoMigrate(
 		&Guestbook{},
 		&Message{},
 		&AdminUser{},
 		&SpamModelStat{},
 		&SpamToken{},
 		&SpamTrainingVote{},
-	)
+	); err != nil {
+		return err
+	}
+	return database.Exec("CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at)").Error
 }
