@@ -294,6 +294,9 @@ func hardDeleteAccount(user *AdminUser) ([]uint, error) {
 					return err
 				}
 			}
+			if err := tx.Where("guestbook_id IN ?", guestbookIDs).Delete(&NotificationWindow{}).Error; err != nil {
+				return err
+			}
 			if err := tx.Unscoped().Where("guestbook_id IN ?", guestbookIDs).Delete(&Message{}).Error; err != nil {
 				return err
 			}
@@ -364,6 +367,9 @@ func softDeleteGuestbook(guestbookID uint) error {
 		}
 		if result.RowsAffected != count {
 			return fmt.Errorf("guestbook message deletion affected %d rows, expected %d", result.RowsAffected, count)
+		}
+		if err := tx.Where("guestbook_id = ?", guestbookID).Delete(&NotificationWindow{}).Error; err != nil {
+			return err
 		}
 		result = tx.Where("id = ?", guestbookID).Delete(&Guestbook{})
 		if result.Error != nil {

@@ -160,6 +160,16 @@ and password reset won't work, so it's strongly recommended to also set
 
 Account settings and moderated guestbooks display notification setup status.
 Owners need a saved, verified email address and notifications enabled.
+After the first immediate alert, each guestbook batches further notifications
+for 40 minutes. Digests include the three newest eligible messages and a link
+to the rest. The `notification_windows` table stores just a guestbook ID, due
+time, and first pending message ID per active cooldown. A background job
+checks for due windows at startup and every 30 seconds, removing idle ones.
+Pending windows survive restarts; mail already handed to the in-memory mail
+queue has the same delivery guarantees as individual notifications. The
+cooldown is per guestbook, not a provider-wide quota. Verification and
+password reset emails are not batched.
+
 Changing an account email requires verification again. The resend button
 uses the saved address. All verification attempts, including address changes,
 share one persisted attempt per account per minute;

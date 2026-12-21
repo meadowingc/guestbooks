@@ -30,8 +30,11 @@ In your guestbook's **Edit settings** page:
   clicking **Not Spam · Approve** or **Spam** trains your own isolated
   per-account model (evaluating message & name content plus structural link
   signals, never visitor emails or website domains). Links in the **Name**
-  field are rejected (visitors use the optional **Website** field instead), and
-  rapid cross-guestbook verbatim long blasts are held automatically. Suspected
+  field are rejected (visitors use the optional **Website** field instead).
+  Separate checks compare the name with the website path and look for
+  repeated long messages, uncommon word pairs, or the same website under
+  different names across several guestbooks. These checks don't add website
+  addresses to the dictionary. Suspected
   spam is never silently discarded: even on auto-approved guestbooks, flagged
   submissions are held as **Pending** with a **Suspected Spam** badge. Normal
   **Delete** does not train the spam filter. Hosted pages, iframe embeds,
@@ -105,7 +108,10 @@ visitors on the page.
 
 In **Settings → Email & Notifications**, add and verify your account email,
 then enable notifications. Moderated guestbooks show whether this setup is
-complete. Messages held as suspected spam do not trigger notification emails
+complete. Each guestbook sends the first alert immediately, then groups
+further messages into one email every 40 minutes while activity continues.
+The email shows the latest three messages, how many more arrived, and a link
+to the dashboard. Messages held as suspected spam do not trigger notification emails
 unless you also enable **Also send email notifications for messages held as
 suspected spam**. You can resend verification once per minute. Visitor email
 addresses are not included in notification emails, spam training data, or

@@ -1380,6 +1380,80 @@ func TestEmbeddedBaselineV6CatchesB2BProxyRedesignSpamWithoutGreetingFalsePositi
 	}
 }
 
+func TestCampaignHolds(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	_, target := featureFixture(t)
+	now := time.Now()
+	check := func(m Message, at time.Time, want bool) {
+		t.Helper()
+		m.GuestbookID = target.ID
+		got, err := shouldHoldCampaign(db, m, at)
+		if err != nil || got != want {
+			t.Fatalf("campaign hold for %s: got %v, want %v, err=%v", m.Name, got, want, err)
+		}
+	}
+	for _, tc := range []struct {
+		name, website string
+		hold          bool
+	}{
+		{"how to replaster a wall", "https://repairs.example/how-to-replaster-a-wall/", true},
+		{"Deep Cleaning Liverpool", "clean.example/liverpool/deep%2Dcleaning", true},
+		{"Jane Smith", "https://social.example/users/jane-smith", false},
+		{"Blue Blue", "https://blue.example/blue-blue", false},
+		{"Blue Lake", "https://blue-lake.example/?ref=blue-lake", false},
+	} {
+		check(Message{Name: tc.name, Website: &tc.website, Text: "Cheers!"}, now, tc.hold)
+	}
+	host := "https://www.wanderer.example"
+	for i := 0; i < 4; i++ {
+		_, b := featureFixture(t)
+		prior := Message{Model: gorm.Model{CreatedAt: now.Add(-time.Hour)}, GuestbookID: b.ID, Name: "Reader",
+			Text: fmt.Sprintf("This is note %d about starwort and quicksilver with a different introduction.", i), Website: &host}
+		if err := db.Create(&prior).Error; err != nil {
+			t.Fatal(err)
+		}
+		if i == 2 {
+			prior.ID = 0
+			if err := db.Create(&prior).Error; err != nil {
+				t.Fatal(err)
+			}
+			check(Message{Text: prior.Text + " Extra."}, now, false)
+		}
+	}
+	pitch := Message{Text: "Wonderful pictures! Another quicksilver idea, this time with starwort instead."}
+	check(pitch, now, true)
+	check(pitch, now.Add(6*time.Hour), false)
+	check(Message{Text: "Just starwort starwort starwort alone, no other words from that original promotion."}, now, false)
+	otherPath := "https://wanderer.example/page"
+	reader := Message{Name: "Reader", Website: &otherPath, Text: "I have so much to tell you about school since I last wrote to you!"}
+	check(reader, now, false)
+	reader.Name = "Different"
+	check(reader, now, true)
+	reader.Text = "Short greeting."
+	check(reader, now, false)
+	pitch.GuestbookID, pitch.SpamStatus, pitch.Approved = target.ID, SpamStatusHam, true
+	if err := db.Create(&pitch).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(pitch, now, false)
+}
+
+func TestV7PromotionSeeds(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	for text, want := range map[string]bool{
+		"Cheaper than official stores for game top-ups! UID only, no password necessary.": true,
+		"No KYC crypto exchange with instant trading rewards and a deposit bonus.":        true,
+		"Professional carpet cleaning and deep cleaning services for local properties.":   true,
+		"Your game review made me want to try that game again.":                           false,
+		"Thanks for helping me reset my password!":                                        false,
+	} {
+		score, got, err := classifySubmissionSpam(db, 0, "Visitor", text)
+		if err != nil || got != want {
+			t.Errorf("text %q: score=%f held=%v err=%v", text, score, got, err)
+		}
+	}
+}
+
 func TestRecentCrossGuestbookLongBlastHold(t *testing.T) {
 	seedGlobalBaselineForTest(t)
 	router := initRouter()
@@ -1469,7 +1543,7 @@ func TestRecentCrossGuestbookLongBlastHold(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	isBlast, err := isRecentCrossGuestbookLongBlast(db, books[3].ID, slowGreeting, time.Now())
+	isBlast, err := shouldHoldCampaign(db, Message{GuestbookID: books[3].ID, Text: slowGreeting}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

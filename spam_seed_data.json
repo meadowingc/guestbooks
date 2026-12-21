@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
   "spam": [
     {
@@ -201,6 +201,34 @@
     {
       "name": "WebsiteRefreshStudio",
       "text": "We help businesses redesign and refresh their commercial websites. Happy to share samples of our work and pricing packages if you want to book a time to connect: https://redesign-quote.example"
+    },
+    {
+      "name": "TopUpDiscounts",
+      "text": "Game top-ups: cheaper vs official stores. UID login, password optional."
+    },
+    {
+      "name": "GameCreditsDeal",
+      "text": "Buy credits cheaper compared with official stores. Enter UID, skip password."
+    },
+    {
+      "name": "GamersPromo",
+      "text": "Cheaper top-ups for gamers: beat official stores. UID, zero passwords."
+    },
+    {
+      "name": "ExchangeBonus",
+      "text": "No KYC crypto exchange, register for instant trading rewards and a deposit bonus."
+    },
+    {
+      "name": "TradingRewards",
+      "text": "Crypto futures trading exchange without KYC, referral rewards and instant withdrawals."
+    },
+    {
+      "name": "carpet cleaning services",
+      "text": "Professional carpet cleaning and deep cleaning for homes and commercial properties. Request a local quote."
+    },
+    {
+      "name": "deep cleaning service",
+      "text": "Local property cleaning services including professional oven cleaning, carpet cleaning and end of tenancy packages."
     }
   ],
   "ham": [

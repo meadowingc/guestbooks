@@ -1239,21 +1239,34 @@ func AdminUserSettings(w http.ResponseWriter, r *http.Request) {
 		updatedUser.PasswordResetToken = ""
 		updatedUser.PasswordResetExpiry = 0
 	}
-	query := db.Model(&AdminUser{}).Where("id = ?", currentUser.ID)
-	if section == "" || section == "email" {
-		if currentUser.Email == "" {
-			query = query.Where("(email = '' OR email IS NULL)")
-		} else {
-			query = query.Where("email = ?", currentUser.Email)
+	err := writeTransaction(db.WithContext(r.Context()), func(tx *gorm.DB) error {
+		query := tx.Model(&AdminUser{}).Where("id = ?", currentUser.ID)
+		if section == "" || section == "email" {
+			if currentUser.Email == "" {
+				query = query.Where("(email = '' OR email IS NULL)")
+			} else {
+				query = query.Where("email = ?", currentUser.Email)
+			}
 		}
-	}
-	result := query.Updates(updates)
-	if result.Error != nil {
-		http.Error(w, "Error updating user settings", http.StatusInternalServerError)
+		result := query.Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrVerificationChanged
+		}
+		if hasChangedEmail || (section != "display_name" && !updatedUser.EmailNotifications) {
+			books := tx.Model(&Guestbook{}).Select("id").Where("admin_user_id = ?", currentUser.ID)
+			return tx.Where("guestbook_id IN (?)", books).Delete(&NotificationWindow{}).Error
+		}
+		return nil
+	})
+	if errors.Is(err, ErrVerificationChanged) {
+		http.Error(w, "Your settings changed. Reload the page before trying again.", http.StatusConflict)
 		return
 	}
-	if result.RowsAffected != 1 {
-		http.Error(w, "Your settings changed. Reload the page before trying again.", http.StatusConflict)
+	if err != nil {
+		http.Error(w, "Error updating user settings", http.StatusInternalServerError)
 		return
 	}
 

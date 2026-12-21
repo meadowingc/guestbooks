@@ -19,29 +19,32 @@ import (
 )
 
 const (
-	spamMinCorpusDocs          int64   = 5
-	maxTokensPerMessage        int     = 200
-	maxScanWordsPerField       int     = 1000
-	maxTokenLength             int     = 128
-	maxInformativeTokens       int     = 15
-	spamRobinsonStrength       float64 = 2.5
-	spamPriorProbability       float64 = 0.4
-	spamSuspectedThreshold     float64 = 0.85
-	spamRawMarkupHoldFloor     float64 = 0.88
+	spamMinCorpusDocs          int64         = 5
+	maxTokensPerMessage        int           = 200
+	maxScanWordsPerField       int           = 1000
+	maxTokenLength             int           = 128
+	maxInformativeTokens       int           = 15
+	spamRobinsonStrength       float64       = 2.5
+	spamPriorProbability       float64       = 0.4
+	spamSuspectedThreshold     float64       = 0.85
+	spamRawMarkupHoldFloor     float64       = 0.88
 	spamBaselineEquivalentDocs float64       = 36.0
 	spamOwnerVoteWeight        float64       = 4.0
 	maxSingleURLTokenProb      float64       = 0.72
 	spamLongBlastMinRunes      int           = 80
 	spamLongBlastWindow        time.Duration = 24 * time.Hour
 	spamLongBlastMinGuestbooks int           = 4
+	spamBurstMinRunes                        = 60
+	spamBurstWindow                          = 6 * time.Hour
+	spamBurstMinGuestbooks                   = 5
 )
 
 var (
 	urlExtractPattern         = regexp.MustCompile(`(?i)(?:https?://|www\.|t\.me/)[^\s<>"'\)\]]+`)
 	disallowedNameLinkPattern = regexp.MustCompile(`(?i)(?:https?://|www\.|<a[\s\t>]|href\s*=|\[url\s*=|\[url\]|\[link\s*=|\b(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}/\S+)`)
 	emailExtractPattern       = regexp.MustCompile(`(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,24}\b`)
-	bareDomainPattern   = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+(?:com|org|net|edu|gov|io|co|me|cafe|dev|app|xyz|top|ru|cn|uk|de|fr|jp|kr|au|ca|br|it|es|nl|pl|se|no|fi|ch|at|be|info|biz|online|site|store|shop|club|vip|icu|live|pro|tech|art|blog|page|gg|tv|cc|ly|gl|to|in|us|example)(?:/[^\s<>"'\)\]]*)?\b`)
-	promoMoneyPattern   = regexp.MustCompile(`(?i)(?:\$\s*\d{2,}|\d{2,}\s*\$|\b\d+\s*(?:usd|usdt|eth|btc)\b)`)
+	bareDomainPattern         = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+(?:com|org|net|edu|gov|io|co|me|cafe|dev|app|xyz|top|ru|cn|uk|de|fr|jp|kr|au|ca|br|it|es|nl|pl|se|no|fi|ch|at|be|info|biz|online|site|store|shop|club|vip|icu|live|pro|tech|art|blog|page|gg|tv|cc|ly|gl|to|in|us|example)(?:/[^\s<>"'\)\]]*)?\b`)
+	promoMoneyPattern         = regexp.MustCompile(`(?i)(?:\$\s*\d{2,}|\d{2,}\s*\$|\b\d+\s*(?:usd|usdt|eth|btc)\b)`)
 
 	commonEnglishStopWords = map[string]bool{
 		"the": true, "and": true, "for": true, "that": true, "this": true,
@@ -168,65 +171,6 @@ func nameContainsDisallowedLink(name string) bool {
 
 func normalizeLongBlastText(text string) string {
 	return strings.Join(strings.Fields(stripInvisibleFormatRunes(norm.NFKC.String(strings.ToLower(text)))), " ")
-}
-
-// isRecentCrossGuestbookLongBlast holds verbatim >=80-rune messages blasted across
-// >=4 distinct guestbooks within 24 hours unless the target guestbook already has an
-// explicit owner-approved ham copy of the same text.
-func isRecentCrossGuestbookLongBlast(database *gorm.DB, guestbookID uint, text string, now time.Time) (bool, error) {
-	canon := normalizeLongBlastText(text)
-	if utf8.RuneCountInString(canon) < spamLongBlastMinRunes {
-		return false, nil
-	}
-
-	type recentCandidate struct {
-		GuestbookID uint
-		SpamStatus  SpamStatus
-		Text        string
-	}
-
-	var ownerHamRows []recentCandidate
-	if err := database.Model(&Message{}).
-		Select("guestbook_id, spam_status, text").
-		Where("guestbook_id = ? AND parent_message_id IS NULL AND spam_status = ?", guestbookID, SpamStatusHam).
-		Find(&ownerHamRows).Error; err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such table") {
-			return false, nil
-		}
-		return false, err
-	}
-	for _, row := range ownerHamRows {
-		if normalizeLongBlastText(row.Text) == canon {
-			return false, nil
-		}
-	}
-
-	var recent []recentCandidate
-	cutoff := now.Add(-spamLongBlastWindow)
-	if err := database.Unscoped().Model(&Message{}).
-		Select("guestbook_id, spam_status, text").
-		Where("created_at >= ? AND parent_message_id IS NULL AND (deleted_at IS NULL OR spam_status = ?) AND spam_status != ?",
-			cutoff, SpamStatusSpam, SpamStatusHam).
-		Find(&recent).Error; err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such table") {
-			return false, nil
-		}
-		return false, err
-	}
-
-	priorGuestbooks := make(map[uint]bool, spamLongBlastMinGuestbooks)
-	for _, row := range recent {
-		if row.GuestbookID == guestbookID || priorGuestbooks[row.GuestbookID] {
-			continue
-		}
-		if normalizeLongBlastText(row.Text) == canon {
-			priorGuestbooks[row.GuestbookID] = true
-			if len(priorGuestbooks)+1 >= spamLongBlastMinGuestbooks {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
 }
 
 // tokenizeSpamInput extracts deduplicated lexical and anonymous structural tokens

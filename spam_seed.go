@@ -133,7 +133,7 @@ func hostFromURLString(raw string) string {
 	if err != nil {
 		return ""
 	}
-	host := strings.ToLower(strings.TrimPrefix(parsed.Hostname(), "www."))
+	host := strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www.")
 	return strings.Trim(host, ".")
 }
 

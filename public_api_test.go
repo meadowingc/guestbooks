@@ -367,7 +367,7 @@ func isolatedDataDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := isolated.AutoMigrate(&Guestbook{}, &Message{}, &AdminUser{}); err != nil {
+	if err := autoMigrateModels(isolated); err != nil {
 		t.Fatal(err)
 	}
 	connection, err := isolated.DB()

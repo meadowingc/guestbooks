@@ -9,6 +9,15 @@ import (
 	"gorm.io/gorm"
 )
 
+// NotificationWindow exists only while a guestbook is cooling down. A zero
+// FirstPendingID means the last notification has no follow-up yet.
+type NotificationWindow struct {
+	GuestbookID    uint      `gorm:"primaryKey;autoIncrement:false"`
+	Guestbook      Guestbook `gorm:"constraint:OnDelete:CASCADE;"`
+	DueAt          int64     `gorm:"index"`
+	FirstPendingID uint
+}
+
 type SpamStatus string
 
 const (
@@ -154,6 +163,7 @@ func autoMigrateModels(database *gorm.DB) error {
 		&SpamModelStat{},
 		&SpamToken{},
 		&SpamTrainingVote{},
+		&NotificationWindow{},
 	); err != nil {
 		return err
 	}

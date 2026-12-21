@@ -56,10 +56,7 @@ func serveApplication(ctx context.Context) error {
 	defer listener.Close()
 	cleanupContext, stopCleanup := context.WithCancel(context.Background())
 	cleanupDone := powChallengeStore.StartCleanupLoop(cleanupContext)
-	defer func() {
-		stopCleanup()
-		<-cleanupDone
-	}()
+	digestsDone := startNotificationDigests(cleanupContext)
 	server := &http.Server{
 		Handler:           initRouter(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -85,6 +82,9 @@ func serveApplication(ctx context.Context) error {
 			log.Printf("Force close HTTP server: %v", err)
 		}
 	}
+	stopCleanup()
+	<-cleanupDone
+	<-digestsDone
 	mailErr := shutdownMail(drain)
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		serveErr = nil

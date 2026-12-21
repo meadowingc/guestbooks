@@ -217,12 +217,6 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var adminUser AdminUser
-	if err := db.First(&adminUser, "id = ?", guestbook.AdminUserID).Error; err != nil {
-		http.Error(w, "Error loading guestbook owner", http.StatusInternalServerError)
-		return
-	}
-
 	// check that the form has the expected challenge if necesary
 	if strings.TrimSpace(guestbook.ChallengeQuestion) != "" {
 		challengeQuestionAnswer := strings.TrimSpace(r.FormValue("challengeQuestionAnswer"))
@@ -267,6 +261,8 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var adminUser AdminUser
+	notifyNow := true
 	saveErr := writeTransaction(db.WithContext(r.Context()), func(tx *gorm.DB) error {
 		var count int64
 		if err := activeGuestbooksQuery(tx).Where("id = ?", guestbook.ID).
@@ -276,11 +272,15 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 		if count != 1 {
 			return gorm.ErrRecordNotFound
 		}
+		if err := tx.Select("id", "email", "email_verified", "email_notifications", "email_notify_spam").
+			First(&adminUser, guestbook.AdminUserID).Error; err != nil {
+			return err
+		}
 		if guestbook.SpamFilterEnabled() && message.SpamStatus != SpamStatusSuspected {
-			isBlast, blastErr := isRecentCrossGuestbookLongBlast(tx, guestbook.ID, text, time.Now())
-			if blastErr != nil {
-				log.Printf("Spam blast check failed for guestbook=%d: %v", guestbook.ID, blastErr)
-			} else if isBlast {
+			hold, campaignErr := shouldHoldCampaign(tx, message, time.Now())
+			if campaignErr != nil {
+				log.Printf("Spam campaign check failed for guestbook=%d: %v", guestbook.ID, campaignErr)
+			} else if hold {
 				message.Approved = false
 				message.SpamStatus = SpamStatusSuspected
 				if message.SpamScore < spamRawMarkupHoldFloor {
@@ -288,7 +288,17 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		return tx.Create(&message).Error
+		if err := tx.Create(&message).Error; err != nil {
+			return err
+		}
+		if !constants.DEBUG_MODE && ownerWantsNotification(adminUser, message) && emailDeliveryEnabled() {
+			var err error
+			notifyNow, err = reserveNotification(tx, message, time.Now())
+			if err != nil {
+				log.Printf("Error scheduling notification for guestbook=%d message=%d: %v", guestbook.ID, message.ID, err)
+			}
+		}
+		return nil
 	})
 	if saveErr != nil {
 		log.Printf("Save submission for guestbook=%d: %v", guestbook.ID, saveErr)
@@ -304,8 +314,10 @@ func GuestbookSubmit(w http.ResponseWriter, r *http.Request) {
 	// Invalidate cache for this guestbook since we added a new message
 	messageCache.InvalidateGuestbook(guestbook.ID)
 
-	if err := sendMessageNotification(guestbook, message, adminUser); err != nil {
-		log.Printf("Error preparing notification for guestbook=%d message=%d: %v", guestbook.ID, message.ID, err)
+	if notifyNow {
+		if err := sendMessageNotification(guestbook, message, adminUser); err != nil {
+			log.Printf("Error preparing notification for guestbook=%d message=%d: %v", guestbook.ID, message.ID, err)
+		}
 	}
 
 	if strings.Contains(r.Header.Get("Accept"), "application/json") {
@@ -332,11 +344,16 @@ type submissionFeedback struct {
 	RedirectURL string `json:"redirectUrl"`
 }
 
+func (owner AdminUser) notificationsEnabled() bool {
+	return owner.EmailNotifications && owner.EmailVerified && owner.Email != ""
+}
+
+func ownerWantsNotification(owner AdminUser, message Message) bool {
+	return owner.notificationsEnabled() && (message.SpamStatus != SpamStatusSuspected || owner.EmailNotifySpam)
+}
+
 func buildOwnerNotificationMail(guestbook Guestbook, message Message, adminUser AdminUser) (subject string, body string, shouldSend bool, err error) {
-	if !adminUser.EmailNotifications || !adminUser.EmailVerified || adminUser.Email == "" {
-		return "", "", false, nil
-	}
-	if message.SpamStatus == SpamStatusSuspected && !adminUser.EmailNotifySpam {
+	if !ownerWantsNotification(adminUser, message) {
 		return "", "", false, nil
 	}
 	body, err = messageNotificationBody(guestbook, message)
