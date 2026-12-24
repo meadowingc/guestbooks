@@ -167,5 +167,9 @@ func autoMigrateModels(database *gorm.DB) error {
 	); err != nil {
 		return err
 	}
-	return database.Exec("CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at)").Error
+	if err := database.Exec("CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at)").Error; err != nil {
+		return err
+	}
+	return database.Exec(`CREATE INDEX IF NOT EXISTS idx_flagged_links_created_at ON messages(created_at)
+		WHERE parent_message_id IS NULL AND website IS NOT NULL AND spam_status IN ('spam','suspected')`).Error
 }

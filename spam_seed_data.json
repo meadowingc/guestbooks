@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
   "spam": [
     {
@@ -229,6 +229,22 @@
     {
       "name": "deep cleaning service",
       "text": "Local property cleaning services including professional oven cleaning, carpet cleaning and end of tenancy packages."
+    },
+    {
+      "name": "NaturalStoneExports",
+      "text": "We export Indian natural stone such as sandstone, marble and granite for paving and cladding."
+    },
+    {
+      "name": "WholesaleStone",
+      "text": "Our family business exports sandstone, marble and granite for paving and cladding projects abroad."
+    },
+    {
+      "name": "SourcingAgency",
+      "text": "International buyers source products through our agents who inspect goods before shipment."
+    },
+    {
+      "name": "ExportInspection",
+      "text": "Our sourcing agency can inspect goods and verify products for overseas buyers before shipment."
     }
   ],
   "ham": [

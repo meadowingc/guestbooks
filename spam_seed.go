@@ -126,7 +126,9 @@ func hostFromURLString(raw string) string {
 	if trimmed == "" {
 		return ""
 	}
-	if !strings.Contains(trimmed, "://") {
+	if strings.HasPrefix(trimmed, "//") {
+		trimmed = "https:" + trimmed
+	} else if !strings.Contains(trimmed, "://") {
 		trimmed = "https://" + trimmed
 	}
 	parsed, err := url.Parse(trimmed)

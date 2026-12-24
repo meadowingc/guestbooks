@@ -1454,6 +1454,160 @@ func TestV7PromotionSeeds(t *testing.T) {
 	}
 }
 
+func TestV8CommercialIntroductions(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	for text, want := range map[string]bool{
+		"Hello! We export Indian natural stone such as sandstone, marble and granite for paving and cladding.": true,
+		"We help international buyers source products and inspect goods before shipment.":                      true,
+		"Greetings from India, thank you for keeping a guestbook!":                                             false,
+		"The marble and granite in your photos look wonderful.":                                                false,
+		"I hope this helps! You can view the source code online.":                                              false,
+		"Thanks for the help with my online project!":                                                          false,
+	} {
+		score, got, err := classifySubmissionSpam(db, 0, "Visitor", text)
+		if err != nil || got != want {
+			t.Errorf("text %q: score=%f held=%v err=%v", text, score, got, err)
+		}
+	}
+}
+
+func TestCampaignDomainsAndReferrals(t *testing.T) {
+	isolatedDataDatabase(t)
+	for _, tc := range []struct {
+		website, text string
+		want          bool
+	}{
+		{"https://WWW.IndianStoneInc.com.:443/path", "Hi", true},
+		{"//shop.qualitylinkglobal.com/products", "Hello!", true},
+		{"bydfi.com", "Welcome!", true},
+		{"", "Try https://neipkollover.onrender.com/ today.", true},
+		{"", "Visit indianstoneinc.com!", true},
+		{"notbydfi.com", "Hello!", false},
+		{"https://bydfi.com.example/", "Hello!", false},
+		{"https://bydfi.com@clean.example/", "Hello!", false},
+		{"other.onrender.com", "https://reader.example/bydfi.com", false},
+		{"", "Email reader@bydfi.com or see https://good.example/?q=bydfi.com", false},
+		{"", "Try Muse! Invite code: A7BC12", true},
+		{"", "Muse 邀請碼 Ａ７ＢＣ１２，加入後兌換", true},
+		{"", "New to Muse? My invite A7BC12 is here.", true},
+		{"", "Muse is my favorite band. Invite anyone!", false},
+		{"", "My museum invite code: A7BC12", false},
+		{"", "Thanks for the invite code: A7BC12", false},
+	} {
+		database := db
+		if tc.want {
+			database = nil // Domain and referral matches must not query message history.
+		}
+		got, err := shouldHoldCampaign(database, Message{Website: &tc.website, Text: tc.text}, time.Now())
+		if err != nil || got != tc.want {
+			t.Errorf("%q %q: got %v, want %v, err=%v", tc.website, tc.text, got, tc.want, err)
+		}
+	}
+}
+
+func TestCampaignApprovalDoesNotAllowlistDomain(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	router := initRouter()
+	owner, book := featureFixture(t)
+	form := url.Values{
+		"name":    {"Visitor"},
+		"website": {"https://www.qualitylinkglobal.com"},
+		"text":    {"Love the pictures!"},
+	}
+	submit := func() Message {
+		t.Helper()
+		resp := featureRequest(router, "POST", fmt.Sprintf("/guestbook/%d/submit", book.ID), form, nil, true)
+		requireStatus(t, resp, http.StatusCreated)
+		var msg Message
+		if err := db.Where("guestbook_id = ?", book.ID).Last(&msg).Error; err != nil {
+			t.Fatal(err)
+		}
+		if msg.Approved || msg.SpamStatus != SpamStatusSuspected {
+			t.Fatalf("campaign submission was not held: approved=%v status=%q", msg.Approved, msg.SpamStatus)
+		}
+		return msg
+	}
+	first := submit()
+	approve := fmt.Sprintf("/admin/guestbook/%d/message/%d/approve", book.ID, first.ID)
+	requireStatus(t, featureRequest(router, "POST", approve, url.Values{}, &owner, false), http.StatusSeeOther)
+	submit()
+	if err := db.First(&first, first.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !first.Approved || first.SpamStatus != SpamStatusHam {
+		t.Fatal("new campaign submission overrode an earlier approval")
+	}
+}
+
+func TestCampaignFloods(t *testing.T) {
+	isolatedDataDatabase(t)
+	_, book := featureFixture(t)
+	now := time.Now()
+	message := Message{GuestbookID: book.ID, Text: "This is the same message over and over."}
+	check := func(at time.Time, want bool) {
+		t.Helper()
+		got, err := shouldHoldCampaign(db, message, at)
+		if err != nil || got != want {
+			t.Fatalf("got %v, want %v, err=%v", got, want, err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		check(now, false)
+		prior := Message{GuestbookID: book.ID, Text: strings.ToUpper(message.Text), Model: gorm.Model{CreatedAt: now.Add(-time.Minute)}}
+		if err := db.Create(&prior).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(now, true)
+	check(now.Add(11*time.Minute), false)
+	message.Text = strings.Repeat("E", 2000)
+	check(now, true)
+	message.Text = "e" + strings.Repeat("\u0301\u0308", 100)
+	check(now, true)
+	message.Text = "I love this so much" + strings.Repeat("!", 134)
+	check(now, false)
+}
+
+func TestRecurringCampaignHost(t *testing.T) {
+	isolatedDataDatabase(t)
+	_, target := featureFixture(t)
+	now := time.Now()
+	host := "https://www.promotion.example/visit"
+	message := Message{GuestbookID: target.ID, Website: &host, Name: "Reader",
+		Text: "Here is another note that is long enough for the new campaign detection."}
+	check := func(at time.Time, want bool) {
+		t.Helper()
+		got, err := shouldHoldCampaign(db, message, at)
+		if err != nil || got != want {
+			t.Fatalf("got %v, want %v, err=%v", got, want, err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		_, book := featureFixture(t)
+		prior := Message{GuestbookID: book.ID, Website: &host, Name: "Reader", Text: message.Text,
+			Model: gorm.Model{CreatedAt: now.Add(-48 * time.Hour)}, SpamStatus: SpamStatusSuspected, SpamScore: 0.9}
+		if err := db.Create(&prior).Error; err != nil {
+			t.Fatal(err)
+		}
+		if i == 3 {
+			prior.ID = 0
+			if err := db.Create(&prior).Error; err != nil {
+				t.Fatal(err)
+			}
+			message.Name = "Another"
+			check(now, false)
+			message.Name = "Reader"
+		}
+	}
+	check(now, false)
+	message.Name = "Another"
+	check(now, true)
+	check(now.Add(6*24*time.Hour), false)
+	other := "https://other.example/promotion.example"
+	message.Website = &other
+	check(now, false)
+}
+
 func TestRecentCrossGuestbookLongBlastHold(t *testing.T) {
 	seedGlobalBaselineForTest(t)
 	router := initRouter()

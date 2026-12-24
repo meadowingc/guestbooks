@@ -214,6 +214,18 @@ account's moderation choices never affect another user's guestbooks. Only
 message/name text and anonymous structural link indicators are tokenized—visitor
 email addresses and website domains are never stored in spam tokens.
 
+With filtering enabled, separate rules hold links to listed campaign domains
+(including subdomains) in the Website field or message. Maintain the list in
+`spam_campaign.go` and rebuild; list specific sites, not shared hosting providers.
+Approving a message leaves future submissions with listed links subject to review.
+Domain matches, Muse invite codes and extreme character repetition need no
+message-history query. Duplicate detection checks at most the last ten rows
+on the same guestbook for three matching visitor posts within ten minutes.
+For long linked submissions, a seven-day check considers at most 512 recent
+flagged links using a partial index on creation time. It requires high scores
+on five other guestbooks and different sender names. These checks hold
+messages for owner review rather than deleting them.
+
 You can also run `guestbooks spam-seed` manually—for example, before starting
 an upgraded instance or to promote high-confidence spam/ham patterns from a
 database snapshot into the global baseline (excluding owner `"test"` posts):

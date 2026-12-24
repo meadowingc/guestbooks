@@ -6,12 +6,82 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
 )
 
 var campaignWord = regexp.MustCompile(`\b[a-z]{3,32}\b`)
+
+var campaignDomains = []string{
+	"indianstoneinc.com",
+	"qualitylinkglobal.com",
+	"bydfi.com",
+	"neipkollover.onrender.com",
+}
+
+func listedCampaignHost(host string) bool {
+	for _, domain := range campaignDomains {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+func campaignLink(text string) bool {
+	if !slices.ContainsFunc(campaignDomains, func(domain string) bool { return strings.Contains(text, domain) }) {
+		return false
+	}
+	fields := strings.FieldsFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(`<>[]()"'`, r)
+	})
+	for _, field := range fields {
+		if !strings.Contains(field, ".") || (strings.Contains(field, "@") && !strings.Contains(field, "://")) {
+			continue
+		}
+		if listedCampaignHost(hostFromURLString(strings.TrimRight(field, ".,;:!?"))) {
+			return true
+		}
+	}
+	return false
+}
+
+var museName = regexp.MustCompile(`\bmuse\b`)
+var inviteCode = regexp.MustCompile(`(?:\binvite(?: code)?\b|邀請碼|邀请码)[ :,=-]+([a-z0-9]{6})\b`)
+
+func museReferral(text string) bool {
+	if !museName.MatchString(text) {
+		return false
+	}
+	for _, match := range inviteCode.FindAllStringSubmatch(text, -1) {
+		if strings.ContainsAny(match[1], "0123456789") && strings.ContainsFunc(match[1], unicode.IsLetter) {
+			return true
+		}
+	}
+	return false
+}
+
+func extremeRepetition(text string) bool {
+	var last rune
+	var run, marks int
+	for _, r := range text {
+		if r != last {
+			last, run = r, 0
+		}
+		run++
+		if unicode.IsMark(r) {
+			marks++
+		} else {
+			marks = 0
+		}
+		if run >= 256 || marks >= 64 {
+			return true
+		}
+	}
+	return false
+}
 
 // Compare only the path, never the domain, query string or fragment. The
 // comparison is transient: website data does not enter the training model.
@@ -87,11 +157,21 @@ func shouldHoldCampaign(database *gorm.DB, message Message, now time.Time) (bool
 	if message.Website != nil {
 		website = *message.Website
 	}
-	if matchesSEOAnchor(message.Name, website) {
+	host := hostFromURLString(website)
+	if listedCampaignHost(host) || matchesSEOAnchor(message.Name, website) {
 		return true, nil
 	}
 	text := normalizeLongBlastText(message.Text)
+	if campaignLink(text) || museReferral(text) || extremeRepetition(text) {
+		return true, nil
+	}
 	length := utf8.RuneCountInString(text)
+	if length >= 20 {
+		flood, err := repeatedSubmission(database, message.GuestbookID, text, now)
+		if err != nil || flood {
+			return flood, err
+		}
+	}
 	if length < spamBurstMinRunes {
 		return false, nil
 	}
@@ -99,7 +179,6 @@ func shouldHoldCampaign(database *gorm.DB, message Message, now time.Time) (bool
 	if err != nil {
 		return false, err
 	}
-	host := hostFromURLString(website)
 	window := spamBurstWindow
 	if length >= spamLongBlastMinRunes {
 		window = spamLongBlastWindow
@@ -107,6 +186,9 @@ func shouldHoldCampaign(database *gorm.DB, message Message, now time.Time) (bool
 		return false, nil
 	}
 	found, err := recentCampaign(database, message, text, host, words, now, window)
+	if err == nil && !found && host != "" {
+		found, err = recurringCampaignHost(database, message, host, now)
+	}
 	if err != nil || !found {
 		return false, err
 	}
@@ -123,6 +205,66 @@ func shouldHoldCampaign(database *gorm.DB, message Message, now time.Time) (bool
 		}
 	}
 	return true, nil
+}
+
+func repeatedSubmission(database *gorm.DB, bookID uint, text string, now time.Time) (bool, error) {
+	// The guestbook index also orders by row ID. Bound work even for busy books.
+	var recent []Message
+	err := database.Raw(`SELECT text, spam_status FROM (
+			SELECT text, spam_status, parent_message_id, created_at, deleted_at
+			FROM messages INDEXED BY idx_messages_guestbook_id
+			WHERE guestbook_id = ? ORDER BY id DESC LIMIT 10
+		) WHERE parent_message_id IS NULL AND created_at BETWEEN ? AND ?
+		AND (deleted_at IS NULL OR spam_status = ?)`,
+		bookID, now.Add(-10*time.Minute), now, SpamStatusSpam).Scan(&recent).Error
+	if err != nil {
+		return false, err
+	}
+	copies := 0
+	for _, prior := range recent {
+		if normalizeLongBlastText(prior.Text) == text {
+			if prior.SpamStatus == SpamStatusHam {
+				return false, nil
+			}
+			copies++
+		}
+	}
+	return copies >= 3, nil
+}
+
+func recurringCampaignHost(database *gorm.DB, message Message, host string, now time.Time) (bool, error) {
+	// Check only recent high-scoring links. Parse actual hosts, not substrings
+	// in paths or queries, and never persist a separate list of visitor hosts.
+	rows, err := database.Raw(`SELECT guestbook_id, name, website FROM (
+			SELECT guestbook_id, name, website, spam_score, spam_status, deleted_at, text
+			FROM messages INDEXED BY idx_flagged_links_created_at
+			WHERE parent_message_id IS NULL AND website IS NOT NULL AND spam_status IN ('spam','suspected')
+			AND created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 512
+		) WHERE spam_score >= ? AND guestbook_id != ? AND (deleted_at IS NULL OR spam_status = 'spam')
+		AND instr(lower(website), ?) > 0 AND length(text) >= ?`,
+		now.Add(-7*24*time.Hour), now, spamSuspectedThreshold, message.GuestbookID, host, spamBurstMinRunes).Rows()
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	books := campaignBooks{}
+	differentNames := false
+	for rows.Next() {
+		var book uint
+		var name, website string
+		if err := rows.Scan(&book, &name, &website); err != nil {
+			return false, err
+		}
+		if hostFromURLString(website) != host {
+			continue
+		}
+		books[book] = true
+		differentNames = differentNames || !strings.EqualFold(message.Name, name)
+		if differentNames && len(books) >= spamBurstMinGuestbooks {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 func recentCampaign(database *gorm.DB, message Message, text, host string, words map[string]bool, now time.Time, window time.Duration) (bool, error) {

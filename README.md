@@ -31,10 +31,10 @@ In your guestbook's **Edit settings** page:
   per-account model (evaluating message & name content plus structural link
   signals, never visitor emails or website domains). Links in the **Name**
   field are rejected (visitors use the optional **Website** field instead).
-  Separate checks compare the name with the website path and look for
-  repeated long messages, uncommon word pairs, or the same website under
-  different names across several guestbooks. These checks don't add website
-  addresses to the dictionary. Suspected
+  Separate checks look for known promotional domains, names matching a
+  website path, referral pitches, floods of duplicate messages and campaigns
+  repeated across guestbooks. These checks don't add website addresses
+  to the dictionary. Suspected
   spam is never silently discarded: even on auto-approved guestbooks, flagged
   submissions are held as **Pending** with a **Suspected Spam** badge. Normal
   **Delete** does not train the spam filter. Hosted pages, iframe embeds,
