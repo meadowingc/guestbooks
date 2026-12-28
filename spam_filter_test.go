@@ -1471,6 +1471,21 @@ func TestV8CommercialIntroductions(t *testing.T) {
 	}
 }
 
+func TestV9ProxyPromotions(t *testing.T) {
+	seedGlobalBaselineForTest(t)
+	for text, want := range map[string]bool{
+		"Rotating residential pools with fast restocks for resellers and tiered volume discounts.": true,
+		"Buy rotating proxy pools for agencies and resellers.":                                     true,
+		"Thanks for your post on setting up a reverse proxy for my blog!":                          false,
+		"I love the rotating gallery on your site.":                                                false,
+	} {
+		score, got, err := classifySubmissionSpam(db, 0, "Visitor", text)
+		if err != nil || got != want {
+			t.Errorf("text %q: score=%f held=%v err=%v", text, score, got, err)
+		}
+	}
+}
+
 func TestCampaignDomainsAndReferrals(t *testing.T) {
 	isolatedDataDatabase(t)
 	for _, tc := range []struct {
@@ -1490,6 +1505,16 @@ func TestCampaignDomainsAndReferrals(t *testing.T) {
 		{"", "Try Muse! Invite code: A7BC12", true},
 		{"", "Muse 邀請碼 Ａ７ＢＣ１２，加入後兌換", true},
 		{"", "New to Muse? My invite A7BC12 is here.", true},
+		{"", "Muse invite code: QWERTY", true},
+		{"", "Muse 邀请码 ＡＢＣＤＥＦ，还可使用", true},
+		{"", "뮤즈 초대코드 ABCXYZ 나눔", true},
+		{"", "Muse davet kodu: ABCXYZ", true},
+		{"", "Pickle ve Muse: muse.ai/join → Ayarlar > Genel > Kullanım: AB3DEF", true},
+		{"", "Muse invite code please!", false},
+		{"", "Muse invite code: 123456", false},
+		{"", "Muse invite code: ABCDEFG", false},
+		{"", "Muse kullanım: ABCXYZ", false},
+		{"", "초대코드 ABCXYZ 나눔", false},
 		{"", "Muse is my favorite band. Invite anyone!", false},
 		{"", "My museum invite code: A7BC12", false},
 		{"", "Thanks for the invite code: A7BC12", false},
@@ -1501,6 +1526,23 @@ func TestCampaignDomainsAndReferrals(t *testing.T) {
 		got, err := shouldHoldCampaign(database, Message{Website: &tc.website, Text: tc.text}, time.Now())
 		if err != nil || got != tc.want {
 			t.Errorf("%q %q: got %v, want %v, err=%v", tc.website, tc.text, got, tc.want, err)
+		}
+	}
+}
+
+func TestLinkOnlyFlood(t *testing.T) {
+	nine := strings.Repeat("https://music.example/episode?a=1\n", 9)
+	ten := nine + "HTTP://paste.example/notes"
+	held, err := shouldHoldCampaign(nil, Message{Text: ten}, time.Now())
+	if err != nil || !held {
+		t.Fatalf("link-only flood should be held without a database: held=%v err=%v", held, err)
+	}
+	for _, text := range []string{
+		nine, ten + "\nHere are my favorite tracks!", nine + "https://",
+		nine + "ftp://files.example", strings.Repeat("https://example.org/?url=https://example.org/ ", 5),
+	} {
+		if linkOnlyFlood(normalizeLongBlastText(text)) {
+			t.Errorf("unexpected link flood: %q", text)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
 	"gorm.io/gorm"
 )
 
@@ -48,19 +49,45 @@ func campaignLink(text string) bool {
 	return false
 }
 
-var museName = regexp.MustCompile(`\bmuse\b`)
-var inviteCode = regexp.MustCompile(`(?:\binvite(?: code)?\b|邀請碼|邀请码)[ :,=-]+([a-z0-9]{6})\b`)
+var museName = regexp.MustCompile(`\bmuse\b|뮤즈`)
+var inviteCode = regexp.MustCompile(`(?i:(\binvite(?: code)?\b|邀請碼|邀请码|초대 ?코드|davet kodu|kullanım))[ :,=-]+([a-zA-Z0-9]{6})\b`)
 
-func museReferral(text string) bool {
+func museReferral(text, original string) bool {
 	if !museName.MatchString(text) {
 		return false
 	}
-	for _, match := range inviteCode.FindAllStringSubmatch(text, -1) {
-		if strings.ContainsAny(match[1], "0123456789") && strings.ContainsFunc(match[1], unicode.IsLetter) {
+	// Keep the code's case so "invite anyone" and "invite code please" aren't pitches.
+	original = strings.Join(strings.Fields(stripInvisibleFormatRunes(norm.NFKC.String(original))), " ")
+	for _, match := range inviteCode.FindAllStringSubmatch(original, -1) {
+		label, code := strings.ToLower(match[1]), match[2]
+		if label == "kullanım" && !strings.Contains(text, "muse.ai/join") {
+			continue
+		}
+		if !strings.ContainsFunc(code, unicode.IsLetter) {
+			continue
+		}
+		if strings.ContainsAny(code, "0123456789") || (label != "invite" && code == strings.ToUpper(code)) {
 			return true
 		}
 	}
 	return false
+}
+
+func linkOnlyFlood(text string) bool {
+	// Campaign text is already normalized to single spaces.
+	const minLinks = 10
+	if strings.Count(text, "://") < minLinks {
+		return false
+	}
+	count := 0
+	for field := range strings.SplitSeq(text, " ") {
+		u, err := url.Parse(field)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+			return false
+		}
+		count++
+	}
+	return count >= minLinks
 }
 
 func extremeRepetition(text string) bool {
@@ -162,7 +189,7 @@ func shouldHoldCampaign(database *gorm.DB, message Message, now time.Time) (bool
 		return true, nil
 	}
 	text := normalizeLongBlastText(message.Text)
-	if campaignLink(text) || museReferral(text) || extremeRepetition(text) {
+	if campaignLink(text) || museReferral(text, message.Text) || linkOnlyFlood(text) || extremeRepetition(text) {
 		return true, nil
 	}
 	length := utf8.RuneCountInString(text)

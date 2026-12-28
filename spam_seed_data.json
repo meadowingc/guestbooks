@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "attribution": "Includes adapted PII-free spam/ham examples inspired by umputun/tg-spam (MIT License, Copyright (c) 2023 Umputun) alongside synthetic web guestbook spam and multilingual indie-web guestbook greetings using RFC 2606 .example placeholders.",
   "spam": [
     {
@@ -245,6 +245,14 @@
     {
       "name": "ExportInspection",
       "text": "Our sourcing agency can inspect goods and verify products for overseas buyers before shipment."
+    },
+    {
+      "name": "ProxyWholesale",
+      "text": "Rotating residential proxy pools with volume discounts and fast restocks for resellers."
+    },
+    {
+      "name": "ProxyReseller",
+      "text": "Bulk rotating residential proxies for agencies and resellers. Tiered pricing on proxy pools with monthly restocks."
     }
   ],
   "ham": [
